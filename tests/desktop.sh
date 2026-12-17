@@ -50,12 +50,15 @@ window() { DISPLAY=:7 xdotool search --name '^Sluice$' | tail -1; }
 for _ in $(seq 30); do [ -n "$(window)" ] && break; sleep 1; done
 [ -n "$(window)" ] || { echo "the app showed no window"; cat /tmp/app.log; exit 1; }
 sleep 4
+# Machines is the top-level screen. Enter this computer's workspace first.
+DISPLAY=:7 xdotool mousemove --window "$(window)" 200 148 click 1
+sleep 2
 unlock() { DISPLAY=:7 xdotool mousemove --window "$(window)" 648 "$1" click 1; sleep 4; }
 shot() { DISPLAY=:7 import -window "$(window)" "/tmp/$1.png"; echo "$1: $(identify -format %k "/tmp/$1.png") colours"; }
 opened() { pgrep -u root -f '^/usr/bin/sluice rpc$' >/dev/null; }
 shot locked
 [ "$(identify -format %k /tmp/locked.png)" -gt 300 ]
-unlock 396
+unlock 425
 shot refused
 if opened; then echo "the app got in without a password"; exit 1; fi
 
@@ -67,12 +70,14 @@ polkit.addRule(function(action, subject) {
 RULE
 sleep 2
 # The button is lower now, because the reason is shown above it.
-unlock 409
+unlock 440
 shot unlocked
 opened
-# The controls work: clicking Guard changes the real agent.
+# Expand the protection choices, then choose Guard.
 sluice status | grep -i '^mode.*learn'
-DISPLAY=:7 xdotool mousemove --window "$(window)" 487 115 click 1
+DISPLAY=:7 xdotool mousemove --window "$(window)" 880 189 click 1
+sleep 1
+DISPLAY=:7 xdotool mousemove --window "$(window)" 980 312 click 1
 sleep 4
 shot guard
 sluice status | grep -i '^mode.*guard'

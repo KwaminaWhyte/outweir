@@ -1,17 +1,20 @@
-use gpui::{Context, FontWeight, SharedString, div, prelude::*, px, relative};
+use gpui::{Context, FontWeight, SharedString, div, prelude::*, px};
 use gpui_component::{
-    Disableable, Sizable,
+    Disableable,
     button::{Button, ButtonVariants},
 };
 use gpui_kit_assets::IconName;
 use sluice_model::Mode;
 
-use super::{incidents::level, mode_name};
+use super::{
+    incidents::{context, headline, level},
+    mode_name,
+};
 use crate::{
-    app::{Page, Sluice, is_open, now, short},
-    kit::{PAD, ROUND, ROW, SMALL, TITLE, Tokens, Tone, ago, code, col, count, heading, icon, lift, page_body, panel, quiet, row, rows},
-    link::{Job, Snapshot},
-    motion::{enter, glide},
+    app::{IncidentFilter, Page, Sluice, is_open, now},
+    kit::{PAD, ROUND, ROW, SMALL, TITLE, Tokens, Tone, ago, col, count, heading, icon, page_body, panel, quiet, row, rows},
+    link::Snapshot,
+    motion::enter,
 };
 
 /// The one sentence someone opens the app for.
@@ -62,145 +65,80 @@ fn verdict(d: &Snapshot) -> (IconName, Tone, String, &'static str) {
     }
 }
 
-const MODES: [(Mode, &str); 5] = [
-    (Mode::Learn, "Learn records everything and blocks nothing."),
-    (Mode::Guard, "Guard blocks unknown destinations once a program has read a secret."),
-    (
-        Mode::Ask,
-        "Ask blocks every new destination until you allow it. Keep this app running to be asked.",
-    ),
-    (Mode::Enforce, "Enforce blocks everything without a rule."),
-    (Mode::Isolate, "Isolate cuts everything except your rules and SSH, at once."),
+pub const MODES: [(Mode, &str); 4] = [
+    (Mode::Learn, "Records connections and blocks nothing."),
+    (Mode::Guard, "Blocks unknown destinations after a program reads a secret."),
+    (Mode::Ask, "Blocks new destinations until you answer in Sluice."),
+    (Mode::Enforce, "Blocks every connection without a rule."),
 ];
 
 impl Sluice {
-    /// The mode, as one switch. The sentence below follows the pointer, so each choice can be read first.
     fn modes(&self, d: &Snapshot, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.machine().is_none_or(|m| m.busy || m.lost.is_some());
-        let now = MODES.iter().position(|(m, _)| *m == d.status.mode).unwrap_or(0);
-        let shown = self.pointed.unwrap_or(d.status.mode);
-        let about = MODES.iter().find(|(m, _)| *m == shown).map_or("", |(_, a)| a);
-        let share = 1. / MODES.len() as f32;
-        let thumb = div()
-            .absolute()
-            .top_0()
-            .h_full()
-            .w(relative(share))
-            .rounded(px(ROUND - 3.))
-            .bg(t.thumb)
-            .shadow(lift());
-        let parts = MODES.map(|(mode, about)| {
-            let on = d.status.mode == mode;
-            let label = if mode == Mode::Isolate && !on { "Isolate" } else { mode_name(mode) };
-            div()
-                .id(label)
-                .role(gpui::Role::RadioButton)
-                .aria_label(format!("{label}. {about}"))
-                .aria_selected(on)
-                .tab_index(0)
-                .relative()
-                .flex_1()
-                .h(px(30.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(ROUND - 3.))
-                .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
-                .text_color(match (on, mode) {
-                    (true, Mode::Isolate) => t.bad,
-                    (true, _) => t.ink,
-                    _ => t.mute,
-                })
-                .focus_visible(|s| s.border_1().border_color(t.accent))
-                .child(label)
-                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                    if *over {
-                        this.pointed = Some(mode);
-                    } else if this.pointed == Some(mode) {
-                        this.pointed = None;
-                    }
-                    cx.notify();
-                }))
-                .when(!on && !busy, |s| {
-                    s.hover(|h| h.text_color(t.ink))
-                        .on_click(cx.listener(move |this, _, window, cx| this.set_mode(mode, window, cx)))
-                })
-        });
-        col()
-            .gap_2()
-            .child(
-                div()
-                    .p(px(2.))
-                    .rounded(px(ROUND - 1.))
-                    .bg(t.fill)
-                    .when(busy, |s| s.opacity(0.6))
-                    .child(
-                        row()
-                            .relative()
-                            .child(glide("mode", now as f32, thumb, move |d, at| d.left(relative(at * share))))
-                            .children(parts),
-                    ),
-            )
-            .child(enter(("about", shown as usize), 0., quiet(about, t).px_1().text_size(px(SMALL))))
-    }
-
-    /// Blocked connections, each with a yes and a no.
-    fn questions(&self, d: &Snapshot, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
-        let busy = self.machine().is_none_or(|m| m.busy || m.lost.is_some());
-        let button = |n: usize, label: &'static str, id: &str, allow: bool, cx: &mut Context<Self>| {
-            let id = id.to_string();
-            Button::new((label, n))
-                .small()
-                .label(label)
-                .disabled(busy)
-                .on_click(cx.listener(move |this, _, _, cx| this.send(Job::Answer(id.clone(), allow), cx)))
-        };
-        let lines = d.status.questions.iter().enumerate().map(|(n, q)| {
-            let theft = d.theft(&q.dest).is_some();
-            let who = if q.place.is_empty() {
-                q.program.clone()
-            } else {
-                format!("{} in {}", q.program, q.place)
-            };
-            let why = if theft {
-                Some("Data may have been stolen this way. Deal with the incident first.".to_string())
-            } else {
-                q.cannot.clone()
-            };
-            let line = row()
-                .gap_3()
-                .px_4()
-                .py_3()
-                .child(
-                    col()
-                        .flex_1()
-                        .min_w_0()
-                        .gap_1()
-                        .child(
-                            row()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .flex_none()
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .child(short(&q.program).to_string()),
-                                )
-                                .child(quiet("to", t).flex_none())
-                                .child(code(q.dest.clone()).min_w_0().truncate()),
-                        )
-                        .child(quiet(format!("{who}. {}", count(q.count as usize, "attempt")), t).text_size(px(SMALL)))
-                        .when_some(why.clone(), |c, why| {
-                            c.child(div().text_size(px(SMALL)).text_color(t.warn).child(why))
-                        }),
-                )
-                .child(button(n, "Keep blocking", &q.id, false, cx))
-                .when(why.is_none(), |r| r.child(button(n, "Allow", &q.id, true, cx).primary()));
-            enter(SharedString::from(q.id.clone()), -6., div().child(line))
-        });
+        let about = MODES
+            .iter()
+            .find(|(mode, _)| *mode == d.status.mode)
+            .map_or("Only approved routes and management ports remain reachable.", |(_, text)| *text);
         col()
             .gap_3()
-            .child(heading("Waiting for your answer"))
-            .child(rows(lines.collect::<Vec<_>>(), t))
+            .child(
+                row()
+                    .gap_3()
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(heading(format!("Protection · {}", mode_name(d.status.mode))))
+                            .child(quiet(about, t).text_size(px(SMALL))),
+                    )
+                    .child(
+                        Button::new("change-mode")
+                            .label(if self.changing_mode { "Done" } else { "Change…" })
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.changing_mode = !this.changing_mode;
+                                cx.notify();
+                            })),
+                    )
+                    .when(d.status.mode != Mode::Isolate, |r| {
+                        r.child(
+                            Button::new("isolate-machine")
+                                .ghost()
+                                .label("Isolate machine…")
+                                .text_color(t.bad)
+                                .disabled(busy)
+                                .on_click(cx.listener(|this, _, window, cx| this.set_mode(Mode::Isolate, window, cx))),
+                        )
+                    }),
+            )
+            .when(self.changing_mode, |c| {
+                c.child(panel(t).children(MODES.into_iter().enumerate().map(|(n, (mode, about))| {
+                    let on = mode == d.status.mode;
+                    row()
+                        .gap_4()
+                        .px_4()
+                        .py_3()
+                        .when(n > 0, |r| r.border_t_1().border_color(t.line))
+                        .child(
+                            col()
+                                .flex_1()
+                                .min_w_0()
+                                .gap_1()
+                                .child(heading(mode_name(mode)))
+                                .child(quiet(about, t).text_size(px(SMALL))),
+                        )
+                        .child(
+                            Button::new(("choose-mode", n))
+                                .label(if on { "Current" } else { "Use this mode" })
+                                .disabled(on || busy)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.changing_mode = false;
+                                    this.set_mode(mode, window, cx);
+                                })),
+                        )
+                })))
+            })
     }
 
     pub fn overview_page(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
@@ -219,7 +157,7 @@ impl Sluice {
                 None,
             ),
             (s.rules, if s.rules == 1 { "rule" } else { "rules" }, Some(Page::Rules)),
-            (d.learned.len(), "destinations without a rule", Some(Page::Review)),
+            (d.learned.len(), "destinations without a rule", Some(Page::Connections)),
         ];
         page_body("overview")
             .child(
@@ -248,14 +186,37 @@ impl Sluice {
                             .child(quiet(about, t)),
                     )
                     .when(urgent, |r| {
-                        r.child(Button::new("look").primary().label("Open").on_click(cx.listener(|this, _, _, cx| {
-                            this.picked = None;
-                            this.go(Page::Incidents, cx);
-                        })))
+                        r.child(
+                            Button::new("look")
+                                .primary()
+                                .label("View incidents")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.picked = None;
+                                    this.incident_filter = IncidentFilter::Open;
+                                    this.go(Page::Incidents, cx);
+                                })),
+                        )
                     }),
             )
             .child(self.modes(d, t, cx))
-            .when(!s.questions.is_empty(), |p| p.child(self.questions(d, t, cx)))
+            .when(!s.questions.is_empty(), |p| {
+                p.child(
+                    row()
+                        .gap_3()
+                        .child(icon(IconName::ListChecks, t.warn))
+                        .child(
+                            div()
+                                .flex_1()
+                                .child(format!("{} waiting for your answer", count(s.questions.len(), "connection"))),
+                        )
+                        .child(
+                            Button::new("answer-connections")
+                                .primary()
+                                .label("Review connections")
+                                .on_click(cx.listener(|this, _, _, cx| this.go(Page::Connections, cx))),
+                        ),
+                )
+            })
             .child(
                 panel(t)
                     .flex_row()
@@ -314,13 +275,22 @@ impl Sluice {
                                 let id = i.id.clone();
                                 let line = row()
                                     .id(("latest", n))
-                                    .h(px(ROW))
+                                    .min_h(px(ROW + 16.))
                                     .px_4()
                                     .gap_3()
                                     .hover(|h| h.bg(t.fill.opacity(0.4)))
                                     .active(|h| h.bg(t.fill))
                                     .child(div().w(px(80.)).flex_none().flex().child(level(i, t)))
-                                    .child(div().flex_1().min_w_0().truncate().child(i.title.clone()))
+                                    .child(
+                                        col()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .gap_1()
+                                            .child(div().truncate().child(headline(i)))
+                                            .when(!context(i).is_empty(), |c| {
+                                                c.child(quiet(context(i), t).text_size(px(SMALL)).truncate())
+                                            }),
+                                    )
                                     .child(quiet(ago(now(), i.updated), t).flex_none().text_size(px(SMALL)))
                                     .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)));
                                 enter(SharedString::from(i.id.clone()), -6., div().child(line))

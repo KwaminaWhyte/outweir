@@ -1,30 +1,56 @@
-"""Draws the app icon, a gate lowered into water, and its menu bar version. Needs Pillow.
-Usage: icon.py OUT.png TRAY.rgba"""
+"""Draw the Sluice flow mark and its monochrome menu bar version. Needs Pillow.
+Two opposing channels form an S, separated by the narrow opening of a gate.
+Usage: icon.py OUT.png TRAY.rgba
+"""
 import sys
 from PIL import Image, ImageDraw
 
+COBALT = "#365eea"
 
-def draw(size, background, gate, water):
+
+def curve(start, c1, c2, end):
+    """Sample one cubic so the source stays independent of SVG renderers."""
+    points = []
+    for n in range(65):
+        t = n / 64
+        u = 1 - t
+        points.append(tuple(u**3 * start[i] + 3 * u*u*t * c1[i]
+                            + 3 * u*t*t * c2[i] + t**3 * end[i]
+                            for i in range(2)))
+    return points
+
+
+def mark(size, color):
     im = Image.new("RGBA", (size, size))
     d = ImageDraw.Draw(im)
     k = size / 1024
-    if background:
-        d.rounded_rectangle((100 * k, 100 * k, 924 * k, 924 * k), 185 * k, fill=background)
-
-    def box(x0, y0, x1, y1, fill, r=18):
-        d.rounded_rectangle((x0 * k, y0 * k, x1 * k, y1 * k), r * k, fill=fill)
-
-    box(272, 250, 326, 774, gate)
-    box(698, 250, 752, 774, gate)
-    box(272, 250, 752, 304, gate)
-    box(485, 304, 539, 400, gate, 0)
-    box(362, 388, 662, 620, gate)
-    for y in 656, 720:
-        box(362, y, 662, y + 30, water, 15)
+    points = [(692, 326), (438, 326)]
+    points += curve((438, 326), (276, 326), (276, 512), (438, 512))
+    points += [(586, 512)]
+    points += curve((586, 512), (748, 512), (748, 698), (586, 698))
+    points += [(332, 698)]
+    d.line([(x*k, y*k) for x, y in points], fill=color, width=round(88*k), joint="curve")
+    # Fill the joins explicitly; Pillow's curved wide lines leave hairline seams.
+    for x, y in points:
+        d.ellipse(((x-44)*k, (y-44)*k, (x+44)*k, (y+44)*k), fill=color)
+    # Negative space at the gate splits the flow into two channels.
+    d.rectangle((494*k, 448*k, 530*k, 576*k), fill=(0, 0, 0, 0))
     return im
 
 
-draw(4096, "#0b6e66", "#ffffff", "#5cc4b8").resize((1024, 1024), Image.LANCZOS).save(sys.argv[1])
-# macOS recolours this one, so only its shape matters. 44 pixels square, raw.
-tray = draw(4096, None, "#000000", "#000000").crop((712, 712, 3384, 3384)).resize((44, 44), Image.LANCZOS)
-open(sys.argv[2], "wb").write(tray.tobytes())
+def draw(size):
+    im = Image.new("RGBA", (size, size))
+    d = ImageDraw.Draw(im)
+    k = size / 1024
+    d.rounded_rectangle((100*k, 100*k, 924*k, 924*k), 185*k, fill=COBALT)
+    im.alpha_composite(mark(size, "#ffffff"))
+    return im
+
+
+if __name__ == "__main__":
+    draw(4096).resize((1024, 1024), Image.Resampling.LANCZOS).save(sys.argv[1])
+    # macOS supplies the color. Retain a generous, consistent template margin.
+    tray = mark(4096, "#000000").crop((1008, 1008, 3088, 3088))
+    tray = tray.resize((44, 44), Image.Resampling.LANCZOS)
+    with open(sys.argv[2], "wb") as out:
+        out.write(tray.tobytes())

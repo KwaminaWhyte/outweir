@@ -10,8 +10,8 @@ use sluice_model::Mode;
 
 use super::mode_name;
 use crate::{
-    app::{Sluice, popup},
-    kit::{READ, ROUND, SMALL, Tokens, Tone, code, col, heading, page_body, page_head, quiet, row, rows, tag},
+    app::{Page, Sluice, is_open},
+    kit::{READ, ROUND, SMALL, Tokens, Tone, code, col, count, heading, icon, page_body, page_head, quiet, row, rows, tag},
 };
 
 /// Lets one account use Sluice as root, and nothing else.
@@ -27,7 +27,11 @@ impl Sluice {
                     (None, None) => tag("Connecting", Tone::Plain, t),
                     (None, Some(d)) => tag(
                         mode_name(d.status.mode),
-                        if d.status.mode == Mode::Learn { Tone::Warn } else { Tone::Good },
+                        match d.status.mode {
+                            Mode::Learn => Tone::Warn,
+                            Mode::Isolate => Tone::Bad,
+                            _ => Tone::Good,
+                        },
                         t,
                     ),
                 };
@@ -46,12 +50,22 @@ impl Sluice {
                     .py_3()
                     .hover(|h| h.bg(t.fill.opacity(0.4)))
                     .active(|h| h.bg(t.fill))
+                    .child(div().p_3().rounded(px(ROUND)).bg(t.soft).child(icon(IconName::Server, t.accent)))
                     .child(
                         col()
                             .flex_1()
                             .min_w_0()
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(m.name.clone()))
-                            .child(quiet(under, t).text_size(px(SMALL)).truncate()),
+                            .child(quiet(under, t).text_size(px(SMALL)).truncate())
+                            .when_some(m.data.as_ref(), |c, d| {
+                                let open = d.incidents.iter().filter(|i| is_open(i)).count();
+                                let waiting = d.status.questions.len();
+                                c.child(
+                                    quiet(format!("{} · {} waiting", count(open, "critical incident"), waiting), t)
+                                        .text_size(px(SMALL))
+                                        .when(open > 0, |d| d.text_color(t.bad)),
+                                )
+                            }),
                     )
                     .child(state)
                     .when(matches!(m.target, Target::Ssh(_)), |r| {
@@ -66,7 +80,11 @@ impl Sluice {
                                 })),
                         )
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| this.choose_machine(n, cx)))
+                    .child(icon(IconName::ChevronRight, t.mute))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.choose_machine(n, cx);
+                        this.go(this.workspace_page, cx);
+                    }))
             }),
             t,
         )
@@ -87,10 +105,21 @@ impl Sluice {
                 )
                 .child(div().flex_1().min_w_0().child(text))
         };
-        col().flex_1().min_h_0().child(page_head("Machines", "Servers you protect with Sluice.", t, div())).child(
+        let adding = self.adding_machine || self.machines.is_empty();
+        let add = Button::new("add-machine")
+            .label(if adding { "Cancel" } else { "Add machine…" })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.adding_machine = !this.adding_machine;
+                this.host_error = None;
+                cx.notify();
+            }));
+        col().flex_1().min_h_0().child(page_head("Machines", "Computers you protect with Sluice.", t, row().gap_2()
+            .child(Button::new("machine-settings").ghost().icon(IconName::Settings).tooltip("Settings").accessibility_label("Settings")
+                .on_click(cx.listener(|this, _, _, cx| this.go(Page::Settings, cx))))
+            .when(!self.machines.is_empty(), |d| d.child(add)))).child(
             page_body("machines")
                 .when(!self.machines.is_empty(), |p| p.child(self.machine_list(t, cx).flex_none().max_w(px(READ))))
-                .child(
+                .when(adding, |p| p.child(
                     col()
                         .max_w(px(READ))
                         .gap_3()
@@ -118,25 +147,8 @@ impl Sluice {
                                     })),
                             )
                         }),
-                )
-                .child(
-                    col()
-                        .max_w(px(READ))
-                        .gap_3()
-                        .child(heading("Popups on this computer"))
-                        .child(quiet("Critical incidents pop up while Sluice is running. Send a test to be sure: if nothing appears, they are switched off in your system settings.", t))
-                        .child(
-                            row()
-                                .gap_2()
-                                .child(Button::new("test-popup").label("Send a test popup").on_click(|_, _, cx| popup(cx, "This is a test", "Critical incidents will look like this.")))
-                                .when(cfg!(target_os = "macos"), |r| {
-                                    r.child(Button::new("popup-settings").label("Open notification settings").on_click(|_, _, cx| {
-                                        cx.open_url("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.addens.sluice");
-                                    }))
-                                }),
-                        ),
-                )
-                .child(
+                ))
+                .when(adding, |p| p.child(
                     col()
                         .max_w(px(READ))
                         .gap_3()
@@ -158,7 +170,7 @@ impl Sluice {
                                     |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(SUDO.into())),
                                 )),
                         ),
-                ),
+                )),
         )
     }
 }

@@ -46,6 +46,7 @@ fn main() {
         std::process::exit(1);
     }
     gpui_platform::application().with_assets(assets::Assets).run(|cx: &mut App| {
+        assets::fonts(cx);
         gpui_component::init(cx);
         cx.set_app_identity(ID, "Sluice");
         Tokens::apply(cx.window_appearance(), None, cx);

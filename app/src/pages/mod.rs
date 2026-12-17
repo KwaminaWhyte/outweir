@@ -1,13 +1,14 @@
 //! What each page looks like. Decisions live in `app.rs` and the shared crates.
+mod connections;
 mod incidents;
 mod machines;
 mod overview;
-mod review;
 mod rules;
+mod settings;
 
 use std::time::Instant;
 
-use gpui::{AnyElement, Context, Decorations, Div, FontWeight, Pixels, SharedString, Window, WindowControlArea, div, prelude::*, px};
+use gpui::{AnyElement, Context, Decorations, Div, FontWeight, Pixels, Window, WindowControlArea, div, img, prelude::*, px};
 use gpui_component::{
     Sizable, TitleBar,
     button::{Button, ButtonVariants},
@@ -18,7 +19,7 @@ use sluice_model::Mode;
 
 use crate::{
     app::{Page, Sluice, is_open},
-    kit::{LEAD, PAD, ROUND, SIDE, SMALL, TEXT, TOP, Tokens, Tone, banner, col, empty, icon, row},
+    kit::{LEAD, PAD, ROUND, SIDE, SMALL, TEXT, Tokens, Tone, banner, col, empty, icon, row},
     link::Job,
     motion::{breathe, enter, glide, reveal},
 };
@@ -49,7 +50,7 @@ impl Sluice {
             .h(px(NAV))
             .px_3()
             .rounded(px(ROUND - 2.))
-            .when(on, |d| d.font_weight(FontWeight::MEDIUM))
+            .when(on, |d| d.bg(t.soft).font_weight(FontWeight::MEDIUM))
             .when(!on, |d| d.hover(|s| s.bg(t.fill.opacity(0.5))))
             .focus_visible(|s| s.border_1().border_color(t.accent))
             .child(icon(name, if on { t.accent } else { t.mute }))
@@ -75,23 +76,7 @@ impl Sluice {
     fn sidebar(&self, round: Pixels, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let data = self.data();
         let critical = data.map_or(0, |d| d.incidents.iter().filter(|i| is_open(i)).count());
-        let new = data.map_or(0, |d| d.learned.len());
         let waiting = self.machine().map_or(0, |m| m.questions());
-        let (name, under, tone): (SharedString, SharedString, Tone) = match self.machine() {
-            None => ("No machine yet".into(), "Add one to start".into(), Tone::Plain),
-            Some(m) => {
-                let (under, tone) = match (&m.lost, &m.data) {
-                    _ if m.locked => ("Locked", Tone::Plain),
-                    (Some(_), _) => ("Can't reach it", Tone::Bad),
-                    (None, None) => ("Connecting", Tone::Plain),
-                    (None, Some(d)) => (
-                        mode_name(d.status.mode),
-                        if d.status.mode == Mode::Learn { Tone::Warn } else { Tone::Good },
-                    ),
-                };
-                (m.name.clone().into(), under.into(), tone)
-            }
-        };
         col()
             .w(px(SIDE))
             .flex_none()
@@ -101,50 +86,66 @@ impl Sluice {
             .border_r_1()
             .border_color(t.line)
             .child(
-                // Room for the window buttons, and a place to drag the window.
-                div().h(px(TOP)).flex_none().window_control_area(WindowControlArea::Drag),
+                div()
+                    .h(px(crate::kit::TOP))
+                    .flex_none()
+                    .window_control_area(WindowControlArea::Drag),
             )
             .child(
                 row()
-                    .id("machine")
-                    .role(gpui::Role::Button)
-                    .aria_label(format!("{name}, {under}. Change machine"))
-                    .tab_index(0)
-                    .mx_3()
-                    .mb_3()
-                    .px_3()
-                    .py_2()
+                    .px_6()
+                    .pt_3()
+                    .pb_6()
                     .gap_2()
-                    .rounded(px(ROUND - 2.))
-                    .hover(|s| s.bg(t.fill.opacity(0.5)))
-                    .active(|s| s.bg(t.fill))
-                    .focus_visible(|s| s.border_1().border_color(t.accent))
+                    .child(img("sluice-icon.png").size(px(30.)))
                     .child(
-                        col()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().truncate().font_weight(FontWeight::SEMIBOLD).child(name))
-                            .child(div().text_size(px(SMALL)).text_color(tone.ink(t)).child(under)),
-                    )
-                    .child(icon(IconName::ChevronsUpDown, t.mute))
-                    .on_click(cx.listener(|this, _, _, cx| this.go(Page::Machines, cx))),
+                        div()
+                            .text_size(px(crate::kit::LEAD))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Sluice"),
+                    ),
             )
             .child(
                 col()
                     .relative()
                     .mx_3()
-                    .child(glide(
-                        "here",
-                        self.page as usize as f32,
-                        div().absolute().left_0().w_full().h(px(NAV)).rounded(px(ROUND - 2.)).bg(t.fill),
-                        |d, at| d.top(px(at * NAV)),
-                    ))
-                    .child(self.nav(Page::Overview, IconName::ShieldCheck, waiting, t, cx))
+                    .when((self.page as usize) < 4, |c| {
+                        c.child(glide(
+                            "nav-marker",
+                            self.page as usize as f32,
+                            div().absolute().left_0().w(px(2.)).h(px(18.)).rounded_full().bg(t.accent),
+                            |d, at| d.top(px(7. + at * NAV)),
+                        ))
+                    })
+                    .child(self.nav(Page::Overview, IconName::ShieldCheck, 0, t, cx))
                     .child(self.nav(Page::Incidents, IconName::TriangleAlert, critical, t, cx))
-                    .child(self.nav(Page::Review, IconName::ListChecks, new, t, cx))
-                    .child(self.nav(Page::Rules, IconName::ScrollText, 0, t, cx))
-                    .child(self.nav(Page::Machines, IconName::Server, 0, t, cx)),
+                    .child(self.nav(Page::Connections, IconName::ListChecks, waiting, t, cx))
+                    .child(self.nav(Page::Rules, IconName::ScrollText, 0, t, cx)),
             )
+            .child(div().flex_1())
+            .child(div().mx_3().mb_5().child(self.nav(Page::Settings, IconName::Settings, 0, t, cx)))
+    }
+
+    /// A return path to the machine collection, without another app toolbar.
+    fn workspace_context(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        row()
+            .flex_none()
+            .gap_2()
+            .px(px(PAD))
+            .pt(px(PAD))
+            .pb_1()
+            .child(
+                Button::new("all-machines")
+                    .ghost()
+                    .small()
+                    .icon(IconName::ArrowLeft)
+                    .label("Machines")
+                    .on_click(cx.listener(|this, _, _, cx| this.go(Page::Machines, cx))),
+            )
+            .child(div().text_color(t.mute).child("/"))
+            .when_some(self.machine(), |r, m| {
+                r.child(div().text_color(t.mute).text_size(px(SMALL)).truncate().child(m.name.clone()))
+            })
     }
 
     /// Messages that matter on every page.
@@ -163,6 +164,9 @@ impl Sluice {
                 "problem",
                 banner(IconName::CircleAlert, Tone::Bad, format!("That didn't work: {p}"), t).child(close),
             ));
+        }
+        if !self.page.is_workspace() {
+            return out;
         }
         let Some(m) = self.machine() else { return out };
         if let (Some(why), Some(_), Some(seen)) = (&m.lost, &m.data, m.seen) {
@@ -248,10 +252,11 @@ impl Render for Sluice {
         let t = Tokens::get(cx);
         let page = match self.page {
             Page::Machines => self.machines_page(t, cx).into_any_element(),
+            Page::Settings => self.settings_page(t, cx).into_any_element(),
             _ if self.data().is_none() => self.waiting(t, cx),
             Page::Overview => self.overview_page(t, cx).into_any_element(),
             Page::Incidents => self.incidents_page(t, cx).into_any_element(),
-            Page::Review => self.review_page(t, cx).into_any_element(),
+            Page::Connections => self.connections_page(t, cx).into_any_element(),
             Page::Rules => self.rules_page(window, t, cx).into_any_element(),
         };
         // Some Linux desktops leave the title bar to the app.
@@ -262,10 +267,11 @@ impl Render for Sluice {
             .flex_1()
             .min_h_0()
             .w_full()
+            .font_family(crate::kit::SANS)
             .text_color(t.ink)
             .text_size(px(TEXT))
             .line_height(px(LEAD * 1.3))
-            .child(self.sidebar(round.bottom_left, t, cx))
+            .when(self.page.is_workspace(), |r| r.child(self.sidebar(round.bottom_left, t, cx)))
             .child(
                 col()
                     .relative()
@@ -273,17 +279,25 @@ impl Render for Sluice {
                     .min_w_0()
                     .h_full()
                     .bg(t.canvas)
-                    .rounded_br(round.bottom_right)
-                    // The window can be dragged by its top edge. Underneath, so it never covers a button.
                     .child(
                         div()
                             .absolute()
                             .top_0()
                             .left_0()
                             .w_full()
-                            .h(px(PAD - 4.))
+                            .h(px(crate::kit::TOP))
                             .window_control_area(WindowControlArea::Drag),
                     )
+                    .rounded_br(round.bottom_right)
+                    .when(!self.page.is_workspace(), |c| {
+                        c.child(
+                            div()
+                                .h(px(crate::kit::TOP))
+                                .flex_none()
+                                .window_control_area(WindowControlArea::Drag),
+                        )
+                    })
+                    .when(self.page.is_workspace(), |c| c.child(self.workspace_context(t, cx)))
                     .children(self.banners(t, cx).into_iter().map(|(id, b)| reveal(id, 56., b)))
                     .child(enter(("page", self.page as usize), 8., col().flex_1().min_h_0().child(page))),
             );

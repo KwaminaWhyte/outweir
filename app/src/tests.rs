@@ -10,7 +10,10 @@ use std::{
 };
 
 use futures::channel::mpsc::UnboundedSender;
-use gpui::{AnyWindowHandle, App, AppContext, Entity, HeadlessAppContext, Window, WindowAppearance, px, size};
+use gpui::{
+    AnyWindowHandle, App, AppContext, Entity, HeadlessAppContext, InputEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Window, WindowAppearance, point, px, size,
+};
 use gpui_component::Root;
 use sluice_client::Target;
 use sluice_model::Mode;
@@ -18,7 +21,7 @@ use sluice_protocol::{Learned, Status};
 use sluice_sim::Story;
 
 use crate::{
-    app::{Page, Sluice, is_open, row_of},
+    app::{ConnectionView, IncidentFilter, Page, Sluice, is_open, row_of},
     assets::Assets,
     kit::Tokens,
     link::{Job, News, Snapshot},
@@ -83,12 +86,17 @@ impl Stage {
     }
 
     fn tall(targets: Vec<Target>, dark: bool, height: f32) -> Self {
+        Self::sized(targets, dark, 1080., height)
+    }
+
+    fn sized(targets: Vec<Target>, dark: bool, width: f32, height: f32) -> Self {
         #[cfg(target_os = "macos")]
         let text = gpui_platform_apple::AppleTextSystem::new();
         #[cfg(target_os = "linux")]
         let text = gpui_renderer_wgpu::CosmicTextSystem::new("DejaVu Sans");
         let mut cx = HeadlessAppContext::with_platform(Arc::new(text), Arc::new(Assets), gpui_platform::current_headless_renderer);
         cx.update(|cx| {
+            crate::assets::fonts(cx);
             gpui_component::init(cx);
             // Pictures show where things end up.
             cx.set_reduce_motion(true);
@@ -97,7 +105,7 @@ impl Stage {
         });
         let mut view = None;
         let window = cx
-            .open_window(size(px(1080.), px(height)), |window, cx| {
+            .open_window(size(px(width), px(height)), |window, cx| {
                 let v = cx.new(|cx| Sluice::new(targets, silent, window, cx));
                 view = Some(v.clone());
                 cx.new(|cx| Root::new(v, window, cx))
@@ -113,7 +121,10 @@ impl Stage {
 
     fn with(story: Story, dark: bool) -> Self {
         let mut s = Self::new(vec![Target::Ssh("ama@web-1.example.com".into())], dark);
-        s.act(|this, _, cx| this.hear(1, News::Data(Box::new(picture(story, 30))), cx));
+        s.act(|this, _, cx| {
+            this.hear(1, News::Data(Box::new(picture(story, 30))), cx);
+            this.go(Page::Overview, cx);
+        });
         s
     }
 
@@ -125,6 +136,45 @@ impl Stage {
             .unwrap();
         self.cx.run_until_parked();
         out
+    }
+
+    fn click(&mut self, x: f32, y: f32) {
+        let position = point(px(x), px(y));
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+                window.dispatch_event(
+                    MouseMoveEvent {
+                        position,
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.dispatch_event(
+                    MouseDownEvent {
+                        position,
+                        button: MouseButton::Left,
+                        click_count: 1,
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.dispatch_event(
+                    MouseUpEvent {
+                        position,
+                        button: MouseButton::Left,
+                        click_count: 1,
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+            })
+            .unwrap();
+        self.cx.run_until_parked();
     }
 
     /// Fails when a page can't be drawn or comes out blank.
@@ -151,7 +201,14 @@ fn every_page_draws() {
     for dark in [false, true] {
         for (story, name) in [(Story::Busy, "busy"), (Story::Empty, "empty"), (Story::Trouble, "trouble")] {
             let mut s = Stage::with(story, dark);
-            for page in [Page::Overview, Page::Incidents, Page::Review, Page::Rules, Page::Machines] {
+            for page in [
+                Page::Overview,
+                Page::Incidents,
+                Page::Connections,
+                Page::Rules,
+                Page::Machines,
+                Page::Settings,
+            ] {
                 s.act(|this, _, cx| this.go(page, cx));
                 s.shot(&format!("{name}-{page:?}").to_lowercase());
             }
@@ -164,12 +221,16 @@ fn special_states_draw() {
     let mut s = Stage::new(vec![], false);
     s.shot("first-run");
     let mut s = Stage::new(vec![Target::Ssh("web-1".into())], false);
+    s.act(|this, _, cx| this.go(Page::Overview, cx));
     s.shot("connecting");
     s.act(|this, _, cx| this.hear(1, News::Lost("Permission denied (publickey)".into()), cx));
     s.shot("never-reached");
 
     let mut s = Stage::new(vec![Target::Admin], false);
-    s.act(|this, _, cx| this.hear(1, News::Locked(None), cx));
+    s.act(|this, _, cx| {
+        this.go(Page::Overview, cx);
+        this.hear(1, News::Locked(None), cx);
+    });
     s.shot("locked");
     s.act(|this, _, cx| {
         assert_eq!(this.headline().1, "1 machine locked");
@@ -185,7 +246,7 @@ fn special_states_draw() {
         let mut p = picture(Story::Busy, 30);
         p.status.confirm_seconds_left = Some(272);
         this.hear(1, News::Data(Box::new(p)), cx);
-        this.go(Page::Review, cx);
+        this.go(Page::Connections, cx);
         let learned = this.data().unwrap().learned.clone();
         this.chosen = learned.iter().take(3).map(row_of).collect();
     });
@@ -405,4 +466,98 @@ fn a_program_name_cannot_put_a_link_in_a_popup() {
     fake.program = "/opt/<a href=\"https://evil.example\">x</a>".into();
     let p = crate::app::literal(crate::app::popup_for(1, "web-1", &[&fake]).unwrap());
     assert_eq!(p.body.contains('<'), !cfg!(target_os = "linux"), "{}", p.body);
+}
+
+#[test]
+fn scope_and_tasks_have_separate_navigation() {
+    let mut s = Stage::new(vec![Target::Ssh("web-1".into()), Target::Ssh("web-2".into())], false);
+    s.act(|this, _, cx| {
+        assert_eq!(this.page, Page::Machines);
+        this.hear(1, News::Data(Box::new(picture(Story::Busy, 30))), cx);
+        this.hear(2, News::Data(Box::new(asking(30))), cx);
+    });
+    s.shot("fleet");
+    s.click(200., crate::kit::TOP + 140.);
+    assert_eq!(s.act(|this, _, _| this.page), Page::Overview);
+    s.click(275., 42.);
+    assert_eq!(s.act(|this, _, _| this.page), Page::Machines);
+    s.act(|this, _, cx| {
+        this.go(Page::Rules, cx);
+        this.choose_machine(1, cx);
+        assert_eq!(this.page, Page::Rules, "switching scope preserves the task");
+        assert!(!this.editing && this.chosen.is_empty());
+        this.go(Page::Settings, cx);
+        assert_eq!(this.settings_return, Page::Rules);
+        this.go(this.settings_return, cx);
+        assert_eq!(this.page, Page::Rules);
+        this.open_tag("2/ask/6b23e-0", cx);
+        assert_eq!((this.page, this.connections), (Page::Connections, ConnectionView::Waiting));
+    });
+}
+
+#[test]
+fn connection_decisions_and_incident_filters_are_reachable() {
+    for dark in [false, true] {
+        let mut s = Stage::with(Story::Busy, dark);
+        s.act(|this, _, cx| {
+            this.hear(1, News::Data(Box::new(asking(30))), cx);
+            this.go(Page::Connections, cx);
+            assert_eq!(this.connections, ConnectionView::Waiting);
+        });
+        s.shot("waiting-for-you");
+        s.act(|this, _, cx| {
+            this.connections = ConnectionView::Learned;
+            this.go(Page::Incidents, cx);
+            this.incident_filter = IncidentFilter::Open;
+            assert!(this.incident().is_none());
+            this.incident_filter = IncidentFilter::Resolved;
+            assert!(this.incident().unwrap().resolved);
+        });
+        s.shot("resolved-incidents");
+        s.act(|this, _, cx| {
+            let id = this.data().unwrap().incidents[0].id.clone();
+            this.incident_filter = IncidentFilter::Open;
+            this.open_incident(id.clone(), cx);
+            assert_eq!(this.incident().unwrap().id, id);
+            assert_eq!(this.incident_filter, IncidentFilter::Resolved);
+            this.go(Page::Overview, cx);
+            this.changing_mode = true;
+        });
+        s.shot("mode-choices");
+    }
+}
+
+#[test]
+fn small_windows_keep_navigation_and_controls() {
+    for dark in [false, true] {
+        let mut s = Stage::sized(vec![Target::Ssh("web-1.example.com".into())], dark, 860., 560.);
+        s.act(|this, _, cx| {
+            let mut data = picture(Story::Busy, 30);
+            data.status.mode = Mode::Ask;
+            data.status.questions = Story::Busy.questions(30);
+            this.hear(1, News::Data(Box::new(data)), cx);
+        });
+        for page in [
+            Page::Machines,
+            Page::Overview,
+            Page::Connections,
+            Page::Incidents,
+            Page::Rules,
+            Page::Settings,
+        ] {
+            s.act(|this, _, cx| this.go(page, cx));
+            s.shot(&format!("small-{page:?}").to_lowercase());
+        }
+    }
+}
+
+#[test]
+fn protection_modes_can_be_changed_from_the_compact_control() {
+    let mut s = Stage::with(Story::Empty, false);
+    s.click(880., 189.);
+    assert!(s.act(|this, _, _| this.changing_mode));
+    assert!(asked().is_none(), "opening the choices changes no policy");
+    s.shot("change-protection");
+    s.click(980., 312.);
+    assert_eq!(asked(), Some(Job::Mode(Mode::Guard)));
 }

@@ -111,7 +111,7 @@ impl Sluice {
             return empty(
                 IconName::ScrollText,
                 "No rules yet",
-                "Rules say which program may send data where. The Review page writes them from what it has seen.",
+                "Rules say which program may send data where. The Connections page writes them from what it has seen.",
                 t,
             )
             .child(edit);

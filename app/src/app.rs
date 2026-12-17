@@ -31,19 +31,48 @@ use crate::{
 pub enum Page {
     Overview,
     Incidents,
-    Review,
+    Connections,
     Rules,
     Machines,
+    Settings,
 }
 
 impl Page {
+    pub fn is_workspace(self) -> bool {
+        matches!(self, Self::Overview | Self::Incidents | Self::Connections | Self::Rules)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
             Self::Incidents => "Incidents",
-            Self::Review => "Review",
+            Self::Connections => "Connections",
             Self::Rules => "Rules",
             Self::Machines => "Machines",
+            Self::Settings => "Settings",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectionView {
+    Waiting,
+    Learned,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IncidentFilter {
+    All,
+    Open,
+    Resolved,
+}
+
+impl IncidentFilter {
+    pub fn includes(self, i: &Incident) -> bool {
+        match self {
+            Self::All => true,
+            Self::Open => !i.resolved,
+            Self::Resolved => i.resolved,
         }
     }
 }
@@ -78,7 +107,7 @@ impl Machine {
 /// Marks the tag of a popup that asks something.
 const ASK: &str = "ask/";
 
-/// A row of the Review page: the program, where it ran, and the destination.
+/// A row of the Connections page: the program, where it ran, and the destination.
 pub type Row = (String, String, String);
 
 pub fn row_of(l: &Learned) -> Row {
@@ -186,11 +215,15 @@ pub struct Sluice {
     pub machines: Vec<Machine>,
     pub current: usize,
     pub page: Page,
+    pub workspace_page: Page,
+    pub settings_return: Page,
     /// The incident being read.
     pub picked: Option<String>,
-    /// The mode under the pointer, so its meaning can be read before choosing it.
-    pub pointed: Option<Mode>,
-    /// Rows ticked on the Review page.
+    pub connections: ConnectionView,
+    pub incident_filter: IncidentFilter,
+    pub changing_mode: bool,
+    pub adding_machine: bool,
+    /// Rows ticked on the Connections page.
     pub chosen: HashSet<Row>,
     pub host: Entity<InputState>,
     pub host_error: Option<String>,
@@ -252,9 +285,14 @@ impl Sluice {
         let mut this = Self {
             machines: vec![],
             current: 0,
-            page: Page::Overview,
+            page: Page::Machines,
+            workspace_page: Page::Overview,
+            settings_return: Page::Machines,
             picked: None,
-            pointed: None,
+            connections: ConnectionView::Learned,
+            incident_filter: IncidentFilter::All,
+            changing_mode: false,
+            adding_machine: false,
             chosen: HashSet::new(),
             host,
             host_error: None,
@@ -272,6 +310,7 @@ impl Sluice {
         }
         if this.machines.is_empty() {
             this.page = Page::Machines;
+            this.adding_machine = true;
         }
         this
     }
@@ -375,6 +414,8 @@ impl Sluice {
         let open = |m: &Machine| m.data.as_ref().is_some_and(|d| d.incidents.iter().any(is_open));
         if let Some(n) = self.machines.iter().position(open) {
             self.choose_machine(n, cx);
+            self.picked = None;
+            self.incident_filter = IncidentFilter::Open;
             self.go(Page::Incidents, cx);
         } else if let Some(n) = self
             .machines
@@ -383,6 +424,11 @@ impl Sluice {
             .or(self.machines.iter().position(|m| m.lost.is_some()))
         {
             self.choose_machine(n, cx);
+            if self.machines[n].questions() > 0 {
+                self.go(Page::Connections, cx);
+            } else {
+                self.go(Page::Overview, cx);
+            }
         }
     }
 
@@ -395,18 +441,40 @@ impl Sluice {
     }
 
     pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page == Page::Connections && self.page != page {
+            self.connections = if self.machine().is_some_and(|m| m.questions() > 0) {
+                ConnectionView::Waiting
+            } else {
+                ConnectionView::Learned
+            };
+        }
+        if page == Page::Settings && self.page != Page::Settings {
+            self.settings_return = self.page;
+        }
+        if page.is_workspace() {
+            self.workspace_page = page;
+        }
         self.page = page;
         cx.notify();
     }
 
     pub fn choose_machine(&mut self, n: usize, cx: &mut Context<Self>) {
+        if n >= self.machines.len() {
+            return;
+        }
         if n != self.current {
             self.current = n;
             self.picked = None;
             self.editing = false;
             self.chosen.clear();
+            self.changing_mode = false;
+            self.connections = if self.machines[n].questions() > 0 {
+                ConnectionView::Waiting
+            } else {
+                ConnectionView::Learned
+            };
         }
-        self.go(Page::Overview, cx);
+        cx.notify();
     }
 
     /// From a clicked notification, whose tag is `machine/incident`.
@@ -415,8 +483,10 @@ impl Sluice {
         let question = incident.starts_with(ASK);
         if let Some(n) = self.machines.iter().position(|m| m.id.to_string() == id) {
             self.choose_machine(n, cx);
-            // Questions wait on the Overview page.
-            if !question {
+            if question {
+                self.go(Page::Connections, cx);
+                self.connections = ConnectionView::Waiting;
+            } else {
                 self.open_incident(incident.into(), cx);
             }
         }
@@ -435,6 +505,15 @@ impl Sluice {
     }
 
     pub fn open_incident(&mut self, id: String, cx: &mut Context<Self>) {
+        if let Some(i) = self.data().and_then(|d| d.incidents.iter().find(|i| i.id == id))
+            && !self.incident_filter.includes(i)
+        {
+            self.incident_filter = if i.resolved {
+                IncidentFilter::Resolved
+            } else {
+                IncidentFilter::Open
+            };
+        }
         self.picked = Some(id);
         self.go(Page::Incidents, cx);
     }
@@ -442,7 +521,10 @@ impl Sluice {
     /// The incident being read, or the newest.
     pub fn incident(&self) -> Option<&Incident> {
         let list = &self.data()?.incidents;
-        list.iter().find(|i| Some(&i.id) == self.picked.as_ref()).or(list.first())
+        list.iter()
+            .filter(|i| self.incident_filter.includes(i))
+            .find(|i| Some(&i.id) == self.picked.as_ref())
+            .or_else(|| list.iter().find(|i| self.incident_filter.includes(i)))
     }
 
     pub fn send(&mut self, job: Job, cx: &mut Context<Self>) {
@@ -462,7 +544,8 @@ impl Sluice {
     }
 
     pub fn resolve(&mut self, id: String, resolved: bool, cx: &mut Context<Self>) {
-        // Stay on it, though the list is about to change order.
+        // Keep the selected incident visible when its resolved state changes.
+        self.incident_filter = IncidentFilter::All;
         self.picked = Some(id.clone());
         self.send(Job::Resolve(id, resolved), cx);
     }
@@ -571,6 +654,9 @@ impl Sluice {
                     popup(cx, "Sluice is watching", "Critical incidents will pop up here.");
                 }
                 self.host_error = None;
+                self.adding_machine = false;
+                self.choose_machine(self.machines.len() - 1, cx);
+                self.go(Page::Overview, cx);
                 self.save();
                 true
             }
@@ -590,6 +676,10 @@ impl Sluice {
             }
             (self.picked, self.editing) = (None, false);
             self.chosen.clear();
+            if self.machines.is_empty() {
+                self.adding_machine = true;
+                self.go(Page::Machines, cx);
+            }
             self.save();
             cx.notify();
         }

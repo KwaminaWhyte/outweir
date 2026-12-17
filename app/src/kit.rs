@@ -1,22 +1,21 @@
 //! Every colour, size and shared piece of the interface. Screens use nothing else.
-use gpui::{
-    App, BoxShadow, Div, FontWeight, Hsla, SharedString, Stateful, Window, WindowAppearance, black, div, point, prelude::*, px, rgb, white,
-};
+use gpui::{App, Div, FontWeight, Hsla, SharedString, Stateful, Window, WindowAppearance, black, div, prelude::*, px, rgb, white};
 use gpui_component::{Icon, Sizable, Theme, ThemeMode};
 use gpui_kit_assets::IconName;
 
-pub const PAD: f32 = 28.;
+pub const PAD: f32 = 32.;
 pub const ROW: f32 = 40.;
-pub const SIDE: f32 = 216.;
+pub const SIDE: f32 = 200.;
 /// Text never runs wider than this.
 pub const READ: f32 = 720.;
 pub const SMALL: f32 = 12.;
-pub const TEXT: f32 = 13.;
-pub const LEAD: f32 = 14.;
-pub const TITLE: f32 = 20.;
+pub const TEXT: f32 = 14.;
+pub const LEAD: f32 = 15.;
+pub const TITLE: f32 = 24.;
 pub const ROUND: f32 = 10.;
-/// Room for the window buttons on a Mac.
-pub const TOP: f32 = if cfg!(target_os = "macos") { 48. } else { 16. };
+/// Space for macOS window buttons; Linux draws its own frame where needed.
+pub const TOP: f32 = if cfg!(target_os = "macos") { 48. } else { 12. };
+pub const SANS: &str = "Manrope";
 pub const MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "DejaVu Sans Mono" };
 
 #[derive(Clone, Copy)]
@@ -25,8 +24,6 @@ pub struct Tokens {
     pub panel: Hsla,
     /// The sidebar. See-through where the window lets the desktop shine through.
     pub side: Hsla,
-    /// The part of a switch that moves.
-    pub thumb: Hsla,
     pub ink: Hsla,
     pub mute: Hsla,
     pub line: Hsla,
@@ -36,6 +33,7 @@ pub struct Tokens {
     pub on_accent: Hsla,
     pub soft: Hsla,
     pub good: Hsla,
+    pub good_soft: Hsla,
     pub warn: Hsla,
     pub warn_soft: Hsla,
     pub bad: Hsla,
@@ -55,15 +53,15 @@ impl Tokens {
                 canvas: c(0x1e1e20),
                 panel: c(0x2a2a2d),
                 side: c(0x252527),
-                thumb: c(0x636367),
                 ink: c(0xf5f5f7),
                 mute: c(0xa8a8ae),
                 line: white().opacity(0.1),
                 fill: white().opacity(0.08),
-                accent: c(0x5cc4b8),
-                on_accent: c(0x06201d),
-                soft: c(0x5cc4b8).opacity(0.16),
+                accent: c(0x8da6ff),
+                on_accent: c(0x101a3d),
+                soft: c(0x8da6ff).opacity(0.16),
                 good: c(0x7fcf97),
+                good_soft: c(0x7fcf97).opacity(0.14),
                 warn: c(0xf0b45c),
                 warn_soft: c(0xf0b45c).opacity(0.15),
                 bad: c(0xff8f84),
@@ -75,15 +73,15 @@ impl Tokens {
                 canvas: c(0xf7f7f8),
                 panel: c(0xffffff),
                 side: c(0xececee),
-                thumb: c(0xffffff),
                 ink: c(0x1d1d1f),
                 mute: c(0x636368),
                 line: black().opacity(0.09),
                 fill: black().opacity(0.055),
-                accent: c(0x0b6e66),
+                accent: c(0x365eea),
                 on_accent: c(0xffffff),
-                soft: c(0x0b6e66).opacity(0.1),
+                soft: c(0x365eea).opacity(0.1),
                 good: c(0x256b3c),
+                good_soft: c(0x256b3c).opacity(0.09),
                 warn: c(0x8a5100),
                 warn_soft: c(0xe08a00).opacity(0.14),
                 bad: c(0xb3261e),
@@ -111,6 +109,7 @@ impl Tokens {
         cx.set_global(t);
         Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, window, cx);
         Theme::update(cx, |theme| {
+            theme.font_family = SANS.into();
             theme.font_size = px(TEXT);
             theme.mono_font_size = px(SMALL);
             theme.radius = px(ROUND - 3.);
@@ -152,7 +151,7 @@ impl Tone {
     pub fn fill(self, t: Tokens) -> Hsla {
         match self {
             Self::Plain => t.fill,
-            Self::Good => t.soft,
+            Self::Good => t.good_soft,
             Self::Warn => t.warn_soft,
             Self::Bad => t.bad_soft,
         }
@@ -218,18 +217,6 @@ pub fn mark(label: impl Into<SharedString>, tone: Tone, t: Tokens) -> Div {
                 .text_color(tone.ink(t))
                 .child(label.into()),
         )
-}
-
-/// Lifts something just off the page.
-pub fn lift() -> Vec<BoxShadow> {
-    let layer = |y: f32, blur: f32, strength: f32| BoxShadow {
-        color: black().opacity(strength),
-        offset: point(px(0.), px(y)),
-        blur_radius: px(blur),
-        spread_radius: px(0.),
-        inset: false,
-    };
-    vec![layer(1., 2., 0.1), layer(2., 6., 0.07)]
 }
 
 /// Rows in a panel, with lines between them that start where the text does.

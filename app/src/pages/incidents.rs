@@ -1,13 +1,13 @@
 use gpui::{ClipboardItem, Context, Div, FontWeight, SharedString, div, prelude::*, px};
 use gpui_component::{
-    Disableable,
+    Disableable, Sizable,
     button::{Button, ButtonVariants},
 };
 use gpui_kit_assets::IconName;
 use sluice_model::{Exposure, Incident, Mode, Severity};
 
 use crate::{
-    app::{Sluice, is_open, now},
+    app::{IncidentFilter, Sluice, is_open, now, short},
     kit::{PAD, READ, ROUND, SMALL, TITLE, Tokens, Tone, ago, bytes, code, col, count, empty, heading, icon, mark, quiet, row, rows, tag},
     motion::enter,
 };
@@ -19,6 +19,33 @@ pub fn level(i: &Incident, t: Tokens) -> Div {
         mark("Critical", Tone::Bad, t)
     } else {
         mark("Warning", Tone::Warn, t)
+    }
+}
+
+/// Short labels for lists; the full evidence remains in the detail view.
+pub fn headline(i: &Incident) -> String {
+    if i.exposure.is_some() {
+        i.result().into()
+    } else {
+        let text = i
+            .title
+            .strip_prefix("A program ")
+            .or_else(|| i.title.strip_prefix("A "))
+            .unwrap_or(&i.title);
+        let mut chars = text.chars();
+        chars
+            .next()
+            .map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
+    }
+}
+
+pub fn context(i: &Incident) -> String {
+    let program = i.programs.last().map(|p| short(p)).unwrap_or("");
+    let dest = i.destinations.first().map(String::as_str).unwrap_or("");
+    match (program.is_empty(), dest.is_empty()) {
+        (false, false) => format!("{program} → {dest}"),
+        (false, true) => program.into(),
+        (true, _) => dest.into(),
     }
 }
 
@@ -103,11 +130,13 @@ impl Sluice {
                     )
                     .child(
                         row()
+                            .flex_wrap()
                             .gap_2()
                             .when(is_open(i) && !isolated, |r| {
                                 r.child(
                                     Button::new("isolate")
                                         .danger()
+                                        .disabled(busy)
                                         .label("Isolate this machine")
                                         .on_click(cx.listener(|this, _, window, cx| this.set_mode(Mode::Isolate, window, cx))),
                                 )
@@ -181,14 +210,27 @@ impl Sluice {
 
     pub fn incidents_page(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let list = self.data().map(|d| d.incidents.as_slice()).unwrap_or_default();
-        let Some(open) = self.incident() else {
-            return empty(
-                IconName::ShieldCheck,
-                "No incidents",
-                "If a program reads a secret and sends data somewhere you haven't approved, the full story appears here.",
-                t,
-            );
-        };
+        let open = self.incident();
+        let filters = row().gap_1().px_2().pb_3().children(
+            [
+                (IncidentFilter::All, "All"),
+                (IncidentFilter::Open, "Open"),
+                (IncidentFilter::Resolved, "Resolved"),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(n, (filter, label))| {
+                Button::new(("incident-filter", n))
+                    .small()
+                    .label(label)
+                    .when(self.incident_filter == filter, |b| b.primary())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.incident_filter = filter;
+                        this.picked = None;
+                        cx.notify();
+                    }))
+            }),
+        );
         row()
             .flex_1()
             .min_h_0()
@@ -196,7 +238,9 @@ impl Sluice {
             .child(
                 col()
                     .id("incident-list")
-                    .w(px(300.))
+                    .w(gpui::relative(0.34))
+                    .min_w(px(230.))
+                    .max_w(px(300.))
                     .flex_none()
                     .h_full()
                     .overflow_y_scroll()
@@ -205,8 +249,9 @@ impl Sluice {
                     .gap(px(2.))
                     .border_r_1()
                     .border_color(t.line)
-                    .children(list.iter().enumerate().map(|(n, i)| {
-                        let (on, id) = (i.id == open.id, i.id.clone());
+                    .child(filters)
+                    .children(list.iter().filter(|i| self.incident_filter.includes(i)).enumerate().map(|(n, i)| {
+                        let (on, id) = (open.is_some_and(|open| i.id == open.id), i.id.clone());
                         let line = col()
                             .id(("incident", n))
                             .role(gpui::Role::Button)
@@ -219,7 +264,7 @@ impl Sluice {
                             .rounded(px(ROUND - 2.))
                             .aria_selected(on)
                             .focus_visible(|s| s.border_1().border_color(t.accent))
-                            .when(on, |c| c.bg(t.fill))
+                            .when(on, |c| c.bg(t.soft))
                             .when(!on, |c| c.hover(|h| h.bg(t.fill.opacity(0.4))))
                             .child(
                                 row()
@@ -227,11 +272,36 @@ impl Sluice {
                                     .child(level(i, t))
                                     .child(quiet(ago(now(), i.updated), t).text_size(px(SMALL))),
                             )
-                            .child(div().when(i.resolved, |d| d.text_color(t.mute)).child(i.title.clone()))
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .when(i.resolved, |d| d.text_color(t.mute))
+                                    .child(headline(i)),
+                            )
+                            .when(!context(i).is_empty(), |c| {
+                                c.child(quiet(context(i), t).text_size(px(SMALL)).truncate())
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)));
                         enter(SharedString::from(format!("row {}", i.id)), -6., div().flex_none().child(line))
                     })),
             )
-            .child(self.incident_detail(open, t, cx))
+            .child(match open {
+                Some(i) => self.incident_detail(i, t, cx).into_any_element(),
+                None => empty(
+                    IconName::ShieldCheck,
+                    match self.incident_filter {
+                        IncidentFilter::All => "No incidents",
+                        IncidentFilter::Open => "No open incidents",
+                        IncidentFilter::Resolved => "No resolved incidents",
+                    },
+                    if list.is_empty() {
+                        "Incidents appear here with evidence and next steps."
+                    } else {
+                        "Choose another filter to see the other incidents."
+                    },
+                    t,
+                )
+                .into_any_element(),
+            })
     }
 }
