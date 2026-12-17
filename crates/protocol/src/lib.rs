@@ -48,7 +48,7 @@ pub enum Response {
     Error(String),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     pub mode: Mode,
     pub rules: usize,
@@ -64,7 +64,7 @@ pub struct Status {
     pub problems: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Learned {
     pub program: String,
     pub dest: String,

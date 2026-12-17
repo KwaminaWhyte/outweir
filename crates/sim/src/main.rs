@@ -1,7 +1,5 @@
 //! Pretends to be an agent, so the app can be built and tested on any machine.
 //! Usage: sluice-sim SOCKET [busy|empty|trouble]
-mod story;
-
 use std::{
     io::{BufRead, BufReader, Write},
     os::unix::net::{UnixListener, UnixStream},
@@ -13,7 +11,7 @@ use anyhow::{Context, Result};
 use sluice_model::Mode;
 use sluice_policy::Config;
 use sluice_protocol::{Learned, Request, Response, Status};
-use story::Story;
+use sluice_sim::Story;
 
 struct Sim {
     story: Story,

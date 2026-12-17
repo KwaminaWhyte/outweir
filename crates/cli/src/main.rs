@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use sluice_client::{call_local, relay};
-use sluice_model::{Exposure, Incident, Mode, Severity};
+use sluice_model::{Incident, Mode, Severity};
 use sluice_protocol::{Request, Response, SOCKET, Status};
 
 pub const CONFIG: &str = "/etc/sluice/sluice.toml";
@@ -37,15 +37,6 @@ fn call(request: &Request) -> Result<Response> {
     call_local(&socket(), request)
 }
 
-fn exposure(i: &Incident) -> &'static str {
-    match i.exposure {
-        Some(Exposure::Likely) => "Likely exposed",
-        Some(Exposure::Possible) => "Possibly exposed",
-        Some(Exposure::ReadSendBlocked) => "Read, send blocked",
-        None => "No known secret",
-    }
-}
-
 fn level(i: &Incident) -> &'static str {
     if i.severity == Severity::Critical { "CRITICAL" } else { "warning" }
 }
@@ -72,35 +63,6 @@ fn status(s: &Status) {
     }
     for p in &s.problems {
         println!("Problem   {p}");
-    }
-}
-
-fn show(i: &Incident) {
-    println!("{}  {}\n{}\n", level(i), i.id, i.title);
-    if i.incomplete {
-        println!("Some events are missing, so this may not be the full picture.\n");
-    }
-    println!("Result    {}", exposure(i));
-    println!(
-        "Sent      {}{} bytes{}, {} attempts blocked",
-        if i.bytes_sent > 0 { "at least " } else { "" },
-        i.bytes_sent,
-        if i.files.is_empty() { "" } else { " after the read" },
-        i.blocked
-    );
-    i.programs.iter().for_each(|p| println!("Program   {p}"));
-    i.destinations.iter().for_each(|d| println!("To        {d}"));
-    for f in &i.files {
-        let keys = if f.keys.is_empty() {
-            String::new()
-        } else {
-            format!(" ({})", f.keys.join(", "))
-        };
-        println!("Read      {}{keys}{}", f.path, if f.decoy { " [decoy]" } else { "" });
-    }
-    if !i.advice.is_empty() {
-        println!("\nWhat to do");
-        i.advice.iter().for_each(|a| println!("  {a}"));
     }
 }
 
@@ -144,12 +106,12 @@ fn main() -> Result<()> {
     match call(&request)? {
         Response::Status(s) => status(&s),
         Response::Incidents(list) => match words[..] {
-            ["show", id] => show(list.iter().find(|i| i.id == id).context("no incident with that ID")?),
+            ["show", id] => print!("{}", list.iter().find(|i| i.id == id).context("no incident with that ID")?.report()),
             ["explain", id] => ai::explain(list.iter().find(|i| i.id == id).context("no incident with that ID")?, yes)?,
             _ if list.is_empty() => println!("No incidents."),
             _ => list
                 .iter()
-                .for_each(|i| println!("{:<9} {:<16} {:<18} {}", level(i), i.id, exposure(i), i.title)),
+                .for_each(|i| println!("{:<9} {:<16} {:<18} {}", level(i), i.id, i.result(), i.title)),
         },
         Response::Learned(list) if list.is_empty() => println!("Nothing yet. Every connection so far has a rule."),
         Response::Learned(list) if words[..] == ["suggest"] => suggest::print(&list, with_ai, yes)?,

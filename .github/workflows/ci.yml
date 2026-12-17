@@ -19,6 +19,15 @@ jobs:
         with:
           persist-credentials: false
       - run: ./dev.sh sh tests/run.sh
+  app:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked
+        working-directory: app
   supply-chain:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -28,6 +37,6 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Known vulnerabilities
-        run: docker run --rm -v "$PWD":/src ghcr.io/google/osv-scanner:v2.8.0 scan source --lockfile=/src/Cargo.lock
+        run: docker run --rm -v "$PWD":/src ghcr.io/google/osv-scanner:v2.8.0 scan source --lockfile=/src/Cargo.lock --lockfile=/src/app/Cargo.lock
       - name: Committed secrets
         run: docker run --rm -v "$PWD":/src ghcr.io/gitleaks/gitleaks:v8.30.1 dir /src --no-banner --redact

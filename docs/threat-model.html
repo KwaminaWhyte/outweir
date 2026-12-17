@@ -137,6 +137,7 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <ul><li><b>Connect first, read later:</b> a program could open its connection, read the secret, then send. Sends are now checked too, including on connections inherited from a parent.</li>
 <li><b>Copied files:</b> a file written by a marked program marks whoever reads it for 10 minutes, including <code>cat secret &gt; copy</code>.</li>
 <li><b>Pipes:</b> <code>curl -d "$(cat secret)"</code> worked, because only <code>cat</code> was marked. Pipes and local sockets now pass the mark on.</li>
+<li><b>Managing servers from the app:</b> the app runs <code>sudo -n sluice rpc</code> over your own SSH, so it opens no port and stores no key. Anyone who takes over that SSH account or that desktop can change the rules or switch to Learn mode. Use a separate account, and keep alerts going somewhere else.</li>
 <li><b>UDP address checks:</b> programs "connect" a UDP socket to see which address they could reach, without sending anything. Refusing that made some pick an unreachable address. Connected UDP is now judged when data is sent.</li>
 <li><b>Docker ended by mistake:</b> recent Docker opens a packet socket when a container starts. Without BPF LSM, Enforce mode ended Docker. Known network programs are now allowed, and Learn mode lists every other program that does this.</li>
 <li><b>Packet sockets:</b> refused through BPF LSM. Where that is off, the program is ended before it can use the socket.</li>

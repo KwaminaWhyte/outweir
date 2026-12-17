@@ -13,11 +13,13 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 ## Verify
 - `./dev.sh sh tests/run.sh`: format, lint, unit tests, then the attack tests with and without BPF LSM. Docker must be running.
 - `tests/distros.sh`: the same attack tests on real Ubuntu, Fedora and Debian kernels. Run after changing `crates/sensor-linux` or `packaging`. Also installs the real packages (`tests/service.sh`) and tests with real Docker (`tests/containers.sh`).
-- UI prototype: `cd spikes/ui-list && cargo clippy --release -- -D warnings && cargo build --release`
+- App, after changing `app/` or a shared crate: `cd app && cargo fmt --check && cargo clippy --all-targets -- -D warnings && SLUICE_SHOTS=/some/folder cargo test`. The tests draw every page offscreen; look at the pictures. `app/` is its own workspace.
 
 ## Gotchas
 - GPUI 0.3 needs Rust 1.100+; `rust-toolchain.toml` pins it. Build with `runtime_shaders` so Xcode's Metal Toolchain isn't needed.
 - `bpf_d_path` leaves junk after the string terminator. Copy into a zeroed buffer before using it as a map key.
+- Icons beyond the toolkit's defaults must be listed in `app/src/assets.rs`, or they draw as nothing.
+- App tests must not read the real home folder: `machines.rs` returns none under `cfg!(test)`.
 - A GPUI app owns a hidden helper window. Pick the window by size when taking screenshots.
 - Never use `stat` for a file's kernel identity; it differs on btrfs and overlayfs. Use `Sensor::identify`.
 - A UDP `connect` sends nothing; C libraries use it to choose addresses. Never refuse it, judge the send.

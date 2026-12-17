@@ -1,0 +1,223 @@
+use gpui::{Context, FontWeight, div, prelude::*, px};
+use gpui_component::button::{Button, ButtonVariants};
+use gpui_kit_assets::IconName;
+use sluice_model::{Mode, Severity};
+
+use super::mode_name;
+use crate::{
+    app::{Page, Sluice, now},
+    kit::{LEAD, PAD, ROUND, ROW, SMALL, TITLE, Tokens, Tone, ago, col, count, heading, icon, page_body, panel, quiet, row, tag},
+    link::Snapshot,
+};
+
+/// The one sentence someone opens the app for.
+fn verdict(d: &Snapshot) -> (IconName, Tone, String, &'static str) {
+    let critical = d.incidents.iter().filter(|i| i.severity == Severity::Critical).count();
+    if d.status.mode == Mode::Isolate {
+        (
+            IconName::ShieldAlert,
+            Tone::Bad,
+            "This machine is isolated".into(),
+            "Only rules and SSH get through. Choose another mode when it is clean.",
+        )
+    } else if critical > 0 {
+        (
+            IconName::ShieldAlert,
+            Tone::Bad,
+            format!("{} to look at", count(critical, "critical incident")),
+            "Each one says what was read, where it went and what to replace.",
+        )
+    } else if d.status.mode == Mode::Learn {
+        (
+            IconName::ShieldQuestionMark,
+            Tone::Warn,
+            "Learning, not blocking".into(),
+            "Sluice is recording what is normal here. Thefts are reported but not stopped. Switch to Guard when you are ready.",
+        )
+    } else if !d.status.problems.is_empty() {
+        (
+            IconName::ShieldAlert,
+            Tone::Warn,
+            "Protected, with problems".into(),
+            "Some protection is weaker than your rules suggest.",
+        )
+    } else {
+        (IconName::ShieldCheck, Tone::Good, "Protected".into(), "No critical incidents.")
+    }
+}
+
+const MODES: [(Mode, &str); 4] = [
+    (Mode::Learn, "Records everything, blocks nothing"),
+    (Mode::Guard, "Blocks unknown destinations after a secret is read"),
+    (Mode::Enforce, "Blocks everything without a rule"),
+    (Mode::Isolate, "Cuts everything except rules and SSH"),
+];
+
+impl Sluice {
+    fn modes(&self, d: &Snapshot, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.machine().is_none_or(|m| m.busy || m.lost.is_some());
+        row().items_stretch().gap_3().children(MODES.map(|(mode, about)| {
+            let on = d.status.mode == mode;
+            let label = if mode == Mode::Isolate && !on { "Isolate" } else { mode_name(mode) };
+            col()
+                .id(label)
+                .role(gpui::Role::RadioButton)
+                .aria_label(format!("{label}. {about}"))
+                .aria_selected(on)
+                .tab_index(0)
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .p_3()
+                .bg(if on { t.soft } else { t.panel })
+                .border_1()
+                .border_color(if on { t.accent } else { t.line })
+                .rounded(px(ROUND))
+                .child(
+                    row()
+                        .justify_between()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if on { t.accent } else { t.ink })
+                        .child(label)
+                        .when(on, |r| r.child(icon(IconName::Check, t.accent))),
+                )
+                .child(quiet(about, t).text_size(px(SMALL)))
+                .when(busy, |s| s.opacity(0.6))
+                .when(!on && !busy, |s| {
+                    s.cursor_pointer()
+                        .hover(|h| h.border_color(t.accent))
+                        .on_click(cx.listener(move |this, _, window, cx| this.set_mode(mode, window, cx)))
+                })
+        }))
+    }
+
+    pub fn overview_page(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(d) = self.data() else { return page_body("overview") };
+        let (mark, tone, head, about) = verdict(d);
+        let urgent = tone == Tone::Bad && d.status.mode != Mode::Isolate;
+        let s = &d.status;
+        let facts = [
+            (
+                s.watched_files,
+                if s.watched_files == 1 {
+                    "secret file watched"
+                } else {
+                    "secret files watched"
+                },
+                None,
+            ),
+            (s.rules, if s.rules == 1 { "rule" } else { "rules" }, Some(Page::Rules)),
+            (d.learned.len(), "destinations without a rule", Some(Page::Review)),
+        ];
+        let last = d.incidents.len().min(4).saturating_sub(1);
+        page_body("overview")
+            .child(
+                row()
+                    .items_start()
+                    .gap_4()
+                    .pt(px(PAD + 8.))
+                    .child(
+                        div()
+                            .p_3()
+                            .rounded(px(ROUND))
+                            .bg(tone.fill(t))
+                            .child(gpui_component::Icon::new(mark).size(px(TITLE + 6.)).text_color(tone.ink(t))),
+                    )
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_size(px(TITLE))
+                                    .line_height(px(TITLE * 1.3))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(head),
+                            )
+                            .child(quiet(about, t)),
+                    )
+                    .when(urgent, |r| {
+                        r.child(Button::new("look").primary().label("Open").on_click(cx.listener(|this, _, _, cx| {
+                            this.picked = None;
+                            this.go(Page::Incidents, cx);
+                        })))
+                    }),
+            )
+            .child(self.modes(d, t, cx))
+            .child(
+                panel(t)
+                    .flex_row()
+                    .children(facts.into_iter().enumerate().map(|(n, (value, label, page))| {
+                        col()
+                            .id(("fact", n))
+                            .flex_1()
+                            .p_4()
+                            .when(n > 0, |c| c.border_l_1().border_color(t.line))
+                            .child(
+                                div()
+                                    .text_size(px(LEAD + 3.))
+                                    .line_height(px(TITLE * 1.2))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(value.to_string()),
+                            )
+                            .child(quiet(label, t).text_size(px(SMALL)))
+                            .when_some(page, |c, page| {
+                                c.cursor_pointer()
+                                    .hover(|h| h.bg(t.soft))
+                                    .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
+                            })
+                    })),
+            )
+            .when(!s.problems.is_empty() || s.unsent_alerts > 0, |p| {
+                let alerts = (s.unsent_alerts > 0).then(|| {
+                    format!(
+                        "{} not sent. {}",
+                        count(s.unsent_alerts as usize, "alert"),
+                        s.alert_error.as_deref().unwrap_or("")
+                    )
+                });
+                p.child(col().gap_3().child(heading("Problems")).child(panel(t).children(
+                    s.problems.iter().cloned().chain(alerts).enumerate().map(|(n, text)| {
+                        row()
+                            .items_start()
+                            .gap_3()
+                            .p_3()
+                            .when(n > 0, |r| r.border_t_1().border_color(t.line))
+                            .child(div().pt(px(2.)).child(icon(IconName::TriangleAlert, t.warn)))
+                            .child(div().flex_1().min_w_0().child(text))
+                    }),
+                )))
+            })
+            .child(
+                col()
+                    .gap_3()
+                    .child(heading("Latest incidents"))
+                    .when(d.incidents.is_empty(), |c| {
+                        c.child(quiet("None. If something tries to send your secrets out, it appears here.", t))
+                    })
+                    .when(!d.incidents.is_empty(), |c| {
+                        c.child(panel(t).children(d.incidents.iter().take(4).enumerate().map(|(n, i)| {
+                            let id = i.id.clone();
+                            let critical = i.severity == Severity::Critical;
+                            row()
+                                .id(("latest", n))
+                                .h(px(ROW + 4.))
+                                .px_4()
+                                .gap_3()
+                                .cursor_pointer()
+                                .when(n < last, |r| r.border_b_1().border_color(t.line))
+                                .hover(|h| h.bg(t.soft))
+                                .child(div().w(px(72.)).flex_none().flex().child(if critical {
+                                    tag("Critical", Tone::Bad, t)
+                                } else {
+                                    tag("Warning", Tone::Warn, t)
+                                }))
+                                .child(div().flex_1().min_w_0().truncate().child(i.title.clone()))
+                                .child(quiet(ago(now(), i.updated), t).flex_none().text_size(px(SMALL)))
+                                .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)))
+                        })))
+                    }),
+            )
+    }
+}

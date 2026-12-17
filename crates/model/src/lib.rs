@@ -129,6 +129,54 @@ pub struct Incident {
     pub incomplete: bool,
 }
 
+impl Incident {
+    /// The careful, short version of what was lost.
+    pub fn result(&self) -> &'static str {
+        match self.exposure {
+            Some(Exposure::Likely) => "Likely exposed",
+            Some(Exposure::Possible) => "Possibly exposed",
+            Some(Exposure::ReadSendBlocked) => "Read, send blocked",
+            None => "No known secret",
+        }
+    }
+
+    /// Everything known, as plain text to read, send or file. Holds key names, never values.
+    pub fn report(&self) -> String {
+        let level = if self.severity == Severity::Critical {
+            "CRITICAL"
+        } else {
+            "warning"
+        };
+        let mut out = format!("{level}  {}\n{}\n\n", self.id, self.title);
+        if self.incomplete {
+            out += "Some events are missing, so this may not be the full picture.\n\n";
+        }
+        out += &format!("Result    {}\n", self.result());
+        out += &format!(
+            "Sent      {}{} bytes{}, {} attempts blocked\n",
+            if self.bytes_sent > 0 { "at least " } else { "" },
+            self.bytes_sent,
+            if self.files.is_empty() { "" } else { " after the read" },
+            self.blocked
+        );
+        out.extend(self.programs.iter().map(|p| format!("Program   {p}\n")));
+        out.extend(self.destinations.iter().map(|d| format!("To        {d}\n")));
+        for f in &self.files {
+            let keys = if f.keys.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", f.keys.join(", "))
+            };
+            out += &format!("Read      {}{keys}{}\n", f.path, if f.decoy { " [decoy]" } else { "" });
+        }
+        if !self.advice.is_empty() {
+            out += "\nWhat to do\n";
+            out.extend(self.advice.iter().map(|a| format!("  {a}\n")));
+        }
+        out
+    }
+}
+
 /// Stands in for a destination when a program opens a socket that has none.
 pub const RAW_SOCKET: &str = "a raw network socket";
 

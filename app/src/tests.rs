@@ -1,0 +1,244 @@
+//! Draws every page without opening a window. `SLUICE_SHOTS=folder` saves the pictures to look at.
+use std::{
+    cell::RefCell,
+    path::PathBuf,
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender},
+    },
+    time::Duration,
+};
+
+use futures::channel::mpsc::UnboundedSender;
+use gpui::{AnyWindowHandle, App, AppContext, Entity, HeadlessAppContext, Window, WindowAppearance, px, size};
+use gpui_component::Root;
+use sluice_client::Target;
+use sluice_model::Mode;
+use sluice_protocol::{Learned, Status};
+use sluice_sim::Story;
+
+use crate::{
+    app::{Page, Sluice},
+    assets::Assets,
+    kit::Tokens,
+    link::{Job, News, Snapshot},
+};
+
+thread_local!(static JOBS: RefCell<Option<Receiver<Job>>> = const { RefCell::new(None) });
+
+/// Accepts jobs and never answers.
+fn silent(_: usize, _: Target, _: UnboundedSender<(usize, News)>) -> Sender<Job> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    JOBS.set(Some(rx));
+    tx
+}
+
+/// What the machine was last asked to do.
+fn asked() -> Option<Job> {
+    JOBS.with_borrow(|j| j.as_ref()?.try_iter().last())
+}
+
+fn picture(story: Story, age: u64) -> Snapshot {
+    Snapshot {
+        status: Status {
+            mode: story.mode(),
+            rules: if story == Story::Empty { 0 } else { 4 },
+            watched_files: if story == Story::Empty { 0 } else { 14 },
+            lost_events: 0,
+            lost_urgent_events: 0,
+            limited_events: 0,
+            unsent_alerts: if story == Story::Trouble { 3 } else { 0 },
+            alert_error: (story == Story::Trouble).then(|| "email: connection refused by smtp.example.com:465".into()),
+            confirm_seconds_left: None,
+            problems: story.problems(),
+        },
+        incidents: story.incidents(age),
+        learned: story
+            .learned()
+            .iter()
+            .map(|(p, d, n)| Learned {
+                program: (*p).into(),
+                dest: (*d).into(),
+                count: *n,
+            })
+            .collect(),
+        config: story.config().into(),
+    }
+}
+
+struct Stage {
+    cx: HeadlessAppContext,
+    window: AnyWindowHandle,
+    view: Entity<Sluice>,
+    dark: bool,
+}
+
+impl Stage {
+    fn new(targets: Vec<Target>, dark: bool) -> Self {
+        #[cfg(target_os = "macos")]
+        let text = gpui_platform_apple::AppleTextSystem::new();
+        #[cfg(target_os = "linux")]
+        let text = gpui_renderer_wgpu::CosmicTextSystem::new("DejaVu Sans");
+        let mut cx = HeadlessAppContext::with_platform(Arc::new(text), Arc::new(Assets), gpui_platform::current_headless_renderer);
+        cx.update(|cx| {
+            gpui_component::init(cx);
+            Tokens::apply(if dark { WindowAppearance::Dark } else { WindowAppearance::Light }, None, cx);
+        });
+        let mut view = None;
+        let window = cx
+            .open_window(size(px(1080.), px(720.)), |window, cx| {
+                let v = cx.new(|cx| Sluice::new(targets, silent, window, cx));
+                view = Some(v.clone());
+                cx.new(|cx| Root::new(v, window, cx))
+            })
+            .unwrap();
+        Self {
+            cx,
+            window: window.into(),
+            view: view.unwrap(),
+            dark,
+        }
+    }
+
+    fn with(story: Story, dark: bool) -> Self {
+        let mut s = Self::new(vec![Target::Ssh("ama@web-1.example.com".into())], dark);
+        s.act(|this, _, cx| this.hear(1, News::Data(Box::new(picture(story, 30))), cx));
+        s
+    }
+
+    fn act<R>(&mut self, f: impl FnOnce(&mut Sluice, &mut Window, &mut gpui::Context<Sluice>) -> R) -> R {
+        let view = self.view.clone();
+        let out = self
+            .cx
+            .update_window(self.window, |_, window, cx: &mut App| view.update(cx, |v, cx| f(v, window, cx)))
+            .unwrap();
+        self.cx.run_until_parked();
+        out
+    }
+
+    /// Fails when a page can't be drawn or comes out blank.
+    fn shot(&mut self, name: &str) {
+        self.cx
+            .update_window(self.window, |_, window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+        let image = self.cx.capture_screenshot(self.window).unwrap();
+        let first = *image.get_pixel(0, 0);
+        assert!(image.pixels().any(|p| *p != first), "{name} is blank");
+        if let Some(dir) = std::env::var_os("SLUICE_SHOTS") {
+            image
+                .save(PathBuf::from(dir).join(format!("{name}{}.png", if self.dark { "-dark" } else { "" })))
+                .unwrap();
+        }
+    }
+}
+
+#[test]
+fn every_page_draws() {
+    for dark in [false, true] {
+        for (story, name) in [(Story::Busy, "busy"), (Story::Empty, "empty"), (Story::Trouble, "trouble")] {
+            let mut s = Stage::with(story, dark);
+            for page in [Page::Overview, Page::Incidents, Page::Review, Page::Rules, Page::Machines] {
+                s.act(|this, _, cx| this.go(page, cx));
+                s.shot(&format!("{name}-{page:?}").to_lowercase());
+            }
+        }
+    }
+}
+
+#[test]
+fn special_states_draw() {
+    let mut s = Stage::new(vec![], false);
+    s.shot("first-run");
+    let mut s = Stage::new(vec![Target::Ssh("web-1".into())], false);
+    s.shot("connecting");
+    s.act(|this, _, cx| this.hear(1, News::Lost("Permission denied (publickey)".into()), cx));
+    s.shot("never-reached");
+
+    let mut s = Stage::with(Story::Busy, false);
+    s.act(|this, _, cx| {
+        let mut p = picture(Story::Busy, 30);
+        p.status.confirm_seconds_left = Some(272);
+        this.hear(1, News::Data(Box::new(p)), cx);
+        this.go(Page::Review, cx);
+        let learned = this.data().unwrap().learned.clone();
+        this.chosen = learned.iter().take(3).map(|l| (l.program.clone(), l.dest.clone())).collect();
+    });
+    s.shot("trial");
+    s.act(|this, _, cx| this.hear(1, News::Lost("ssh: connect to host web-1 port 22: Operation timed out".into()), cx));
+    s.act(|this, _, cx| this.hear(1, News::Did(Err("nothing is waiting".into())), cx));
+    s.shot("lost");
+
+    let mut s = Stage::with(Story::Busy, true);
+    s.act(|this, window, cx| {
+        this.go(Page::Rules, cx);
+        this.edit_rules(window, cx);
+    });
+    s.shot("editor");
+    s.act(|this, window, cx| {
+        this.editor
+            .clone()
+            .update(cx, |e, cx| e.set_value("mode = \"guard\"\n[[rule]]\nname = 4", window, cx))
+    });
+    assert!(s.act(|this, _, cx| this.edit_error(cx)).is_some());
+    s.shot("editor-error");
+
+    let mut s = Stage::with(Story::Busy, false);
+    s.act(|this, window, cx| this.set_mode(Mode::Isolate, window, cx));
+    s.cx.advance_clock(Duration::from_secs(1));
+    s.shot("isolate");
+    assert_eq!(asked(), None, "isolating waits for an answer");
+}
+
+#[test]
+fn only_safe_rules_are_written() {
+    let mut s = Stage::with(Story::Busy, false);
+    s.act(|this, _, cx| {
+        let learned = this.data().unwrap().learned.clone();
+        this.chosen = learned.into_iter().map(|l| (l.program, l.dest)).collect();
+        this.allow_chosen(cx);
+    });
+    let Some(Job::Add(rules)) = asked() else {
+        unreachable!("no rules were added")
+    };
+    assert!(rules.contains("/usr/bin/git") && rules.contains("chronyd"));
+    for risky in ["kworker", "node", "python", "dockerd"] {
+        assert!(!rules.contains(risky), "{risky}");
+    }
+    sluice_policy::Config::parse(&format!("{}\n{rules}", Story::Busy.config())).unwrap();
+}
+
+#[test]
+fn risky_modes_ask_first() {
+    for (mode, story, asks) in [
+        (Mode::Guard, Story::Busy, false),
+        (Mode::Learn, Story::Busy, false),
+        (Mode::Enforce, Story::Busy, true),
+        (Mode::Enforce, Story::Empty, false),
+        (Mode::Isolate, Story::Empty, true),
+    ] {
+        let mut s = Stage::with(story, false);
+        s.act(|this, window, cx| this.set_mode(mode, window, cx));
+        assert_eq!(asked().is_none(), asks, "{mode:?}");
+    }
+}
+
+#[test]
+fn servers_can_be_added_and_removed() {
+    let mut s = Stage::new(vec![], false);
+    s.act(|this, _, cx| {
+        assert!(!this.add("-oProxyCommand=id", cx));
+        assert!(this.host_error.is_some());
+        assert!(this.add("ama@web-1", cx));
+        assert!(!this.add("ama@web-1", cx), "twice");
+        assert!(this.add("web-2", cx));
+        this.choose_machine(1, cx);
+        this.forget(0, cx);
+        assert_eq!((this.current, this.machine().unwrap().name.as_str()), (0, "web-2"));
+        this.forget(0, cx);
+        assert!(this.machine().is_none());
+    });
+    s.shot("all-removed");
+}

@@ -2,7 +2,7 @@
 
 Open source native app and agent that control outbound traffic per program, alert on suspected data theft, and report what was probably exposed. Planned for macOS, Windows and Linux.
 
-Status: the Linux agent works in tests but is early. Don't rely on it yet, and don't install it on a production server.
+Status: the Linux agent and the desktop app work in tests but are early. Don't rely on it yet, and don't install it on a production server.
 
 - [v1 specification](docs/spec-v1.html)
 - [Threat model](docs/threat-model.html), including known gaps
@@ -35,6 +35,23 @@ sluiced unload         # removes every hook
 Stopping the agent doesn't stop protection: the last rules stay active in the kernel until `sluiced unload` or a reboot. Removing the package unloads them.
 
 `sluice-packages.timer` checks packages once a day. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
+
+## Desktop app
+
+Manages servers that run the agent, through your own SSH access. macOS only so far, and not signed for other Macs yet.
+
+```sh
+packaging/macos/bundle.sh && open dist/Sluice.app
+```
+
+The Machines page shows how to let an account on the server use Sluice without giving it root.
+
+To try it without a server:
+
+```sh
+cargo run -p sluice-sim -- /tmp/sluice.sock          # busy, empty or trouble
+cd app && SLUICE_SOCKET=/tmp/sluice.sock cargo run
+```
 
 ## Development
 
