@@ -42,12 +42,27 @@ fn reader(file: &str) -> Option<(Ecosystem, Reader)> {
 /// Returns what was read, and a warning for each file that could not be.
 pub fn find(root: &Path) -> (Vec<Lockfile>, Vec<String>) {
     let (mut found, mut problems) = (vec![], vec![]);
-    walk(root, MAX_DEPTH, &mut found, &mut problems);
+    let unread = walk(root, &mut |path, name| {
+        let Some((eco, read)) = reader(name) else { return };
+        match load(&path, eco, read) {
+            Ok(packages) => found.push(Lockfile { path, packages }),
+            Err(e) => problems.push(format!("{}: {e}", path.display())),
+        }
+    });
+    problems.extend(unread);
     found.sort_by(|a, b| a.path.cmp(&b.path));
     (found, problems)
 }
 
-fn walk(dir: &Path, depth: u8, found: &mut Vec<Lockfile>, problems: &mut Vec<String>) {
+/// Calls `each` with every plain file, skipping hidden folders and installed packages.
+/// Returns a warning for each folder that could not be read.
+pub fn walk(root: &Path, each: &mut dyn FnMut(PathBuf, &str)) -> Vec<String> {
+    let mut problems = vec![];
+    step(root, MAX_DEPTH, each, &mut problems);
+    problems
+}
+
+fn step(dir: &Path, depth: u8, each: &mut dyn FnMut(PathBuf, &str), problems: &mut Vec<String>) {
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
         Err(e) => return problems.push(format!("{}: {e}", dir.display())),
@@ -60,13 +75,10 @@ fn walk(dir: &Path, depth: u8, found: &mut Vec<Lockfile>, problems: &mut Vec<Str
         };
         if kind.is_dir() {
             if depth > 0 && !name.starts_with('.') && !SKIP.contains(&name.as_str()) {
-                walk(&path, depth - 1, found, problems);
+                step(&path, depth - 1, each, problems);
             }
-        } else if let Some((eco, read)) = reader(&name).filter(|_| kind.is_file()) {
-            match load(&path, eco, read) {
-                Ok(packages) => found.push(Lockfile { path, packages }),
-                Err(e) => problems.push(format!("{}: {e}", path.display())),
-            }
+        } else if kind.is_file() {
+            each(path, &name);
         }
     }
 }

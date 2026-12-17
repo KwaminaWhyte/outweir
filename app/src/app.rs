@@ -68,6 +68,19 @@ pub fn popup(cx: &App, title: &'static str, body: &'static str) {
     });
 }
 
+/// One popup for everything that arrived together, about the worst of it. Several popups would
+/// cover each other.
+pub fn announce<'a>(machine: &str, new: &[&'a Incident]) -> Option<(&'a Incident, String)> {
+    // Newest first, so the newest wins a tie.
+    let worst = new.iter().rev().max_by_key(|i| i.exposure)?;
+    let what = match (new.len(), worst.exposure) {
+        (1, Some(_)) => worst.result().into(),
+        (1, None) => "critical".into(),
+        (n, _) => count(n, "critical incident"),
+    };
+    Some((worst, format!("{machine}: {what}")))
+}
+
 /// Critical, and nobody has dealt with it yet.
 pub fn is_open(i: &Incident) -> bool {
     i.severity == Severity::Critical && !i.resolved
@@ -189,11 +202,12 @@ impl Sluice {
                 let ids: HashSet<String> = s.incidents.iter().filter(|i| !i.resolved).map(|i| i.id.clone()).collect();
                 // Old incidents are not news when the app opens.
                 if let Some(known) = &m.known {
-                    for i in s.incidents.iter().filter(|i| is_open(i) && !known.contains(&i.id)) {
+                    let new: Vec<&Incident> = s.incidents.iter().filter(|i| is_open(i) && !known.contains(&i.id)).collect();
+                    if let Some((worst, title)) = announce(&m.name, &new) {
                         cx.show_system_notification(SystemNotification {
-                            tag: format!("{id}/{}", i.id).into(),
-                            title: format!("{}: {}", m.name, i.result()).into(),
-                            body: i.title.clone().into(),
+                            tag: format!("{id}/{}", worst.id).into(),
+                            title: title.into(),
+                            body: worst.title.clone().into(),
                             actions: vec![],
                         });
                     }
@@ -346,6 +360,7 @@ impl Sluice {
         let rules: Vec<String> = self
             .chosen
             .iter()
+            .filter(|(_, _, dest)| self.data().is_some_and(|d| d.theft(dest).is_none()))
             .filter_map(|(program, place, dest)| suggest(program, place, dest).filter(|s| s.off.is_none()))
             .map(|s| s.text())
             .collect();

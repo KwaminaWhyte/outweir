@@ -7,7 +7,7 @@ use std::{net::IpAddr, path::PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sluice_model::{Mode, Severity, is_interpreter};
-pub use suggest::{Suggestion, suggest};
+pub use suggest::{Suggestion, suggest, watch_text};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

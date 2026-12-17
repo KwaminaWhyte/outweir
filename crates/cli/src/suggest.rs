@@ -5,6 +5,8 @@ use sluice_model::RAW_SOCKET;
 use sluice_policy::suggest;
 use sluice_protocol::Learned;
 
+use crate::secrets;
+
 /// The AI gets no more than this at once, most used first.
 const MOST: usize = 60;
 
@@ -32,11 +34,15 @@ pub fn print(list: &[Learned], ai: bool, yes: bool) -> Result<()> {
             println!("# No rule could be written for this one.\n");
             continue;
         };
+        if let Some(id) = &l.incident {
+            println!("# This destination is part of incident {id}. See `sluice show {id}`.");
+            rule.off = Some("Off because data may have been stolen this way.");
+        }
         // The AI can only switch a suggestion off, never on.
         if note.is_some_and(|x| x.verdict == Verdict::Suspicious) {
             rule.off = rule.off.or(Some("Off because the AI found it suspicious."));
         }
         println!("{}", rule.text());
     }
-    Ok(())
+    secrets::print()
 }

@@ -61,6 +61,7 @@ fn picture(story: Story, age: u64) -> Snapshot {
                 place: (*place).into(),
                 dest: (*d).into(),
                 count: *n,
+                incident: sluice_model::suspect(&story.incidents(age), d).map(|i| i.id.clone()),
             })
             .collect(),
         config: story.config().into(),
@@ -301,4 +302,33 @@ fn servers_can_be_added_and_removed() {
         assert!(this.machine().is_none());
     });
     s.shot("all-removed");
+}
+
+#[test]
+fn one_popup_for_the_worst_incident() {
+    let list = Story::Busy.incidents(30);
+    let open: Vec<&sluice_model::Incident> = list.iter().filter(|i| crate::app::is_open(i)).collect();
+    assert!(open.len() > 1);
+    let (worst, title) = crate::app::announce("web-1", &open).unwrap();
+    assert_eq!(worst.exposure, open.iter().filter_map(|i| i.exposure).max());
+    assert_eq!(title, format!("web-1: {} critical incidents", open.len()));
+    let package = open.iter().find(|i| i.exposure.is_none()).unwrap();
+    assert_eq!(crate::app::announce("web-1", &[package]).unwrap().1, "web-1: critical");
+    assert!(crate::app::announce("web-1", &[]).is_none());
+}
+
+#[test]
+fn a_thief_cannot_be_allowed_by_accident() {
+    let mut data = picture(Story::Busy, 30);
+    let row = data
+        .learned
+        .iter()
+        .find(|l| l.incident.is_some())
+        .expect("a learned row from an incident")
+        .clone();
+    let id = data.theft(&row.dest).unwrap().to_string();
+    for i in data.incidents.iter_mut().filter(|i| i.id == id) {
+        i.resolved = true;
+    }
+    assert!(data.theft(&row.dest).is_none());
 }

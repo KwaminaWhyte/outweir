@@ -23,6 +23,16 @@ pub struct Snapshot {
     pub config: String,
 }
 
+impl Snapshot {
+    /// The incident that stops `dest` from being allowed. None once it is dealt with.
+    pub fn theft(&self, dest: &str) -> Option<&str> {
+        let id = self.learned.iter().find(|l| l.dest == dest)?.incident.as_deref()?;
+        // One too old to be in the list counts as open.
+        let resolved = self.incidents.iter().any(|i| i.id == id && i.resolved);
+        (!resolved).then_some(id)
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Job {
     Mode(Mode),

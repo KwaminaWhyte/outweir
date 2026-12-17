@@ -10,7 +10,7 @@ use std::{collections::HashSet, path::PathBuf};
 use anyhow::Result;
 
 pub use database::Database;
-pub use lockfile::{Lockfile, find};
+pub use lockfile::{Lockfile, find, walk};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Ecosystem {

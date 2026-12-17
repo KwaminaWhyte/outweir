@@ -35,7 +35,11 @@ impl Sluice {
             );
         }
         // A row can change or vanish after it was ticked.
-        let picked = d.learned.iter().filter(|l| self.chosen.contains(&row_of(l))).count();
+        let picked = d
+            .learned
+            .iter()
+            .filter(|l| self.chosen.contains(&row_of(l)) && d.theft(&l.dest).is_none())
+            .count();
         let ready = picked > 0 && self.machine().is_some_and(|m| !m.busy && m.lost.is_none());
         let allow = Button::new("allow")
             .primary()
@@ -60,7 +64,9 @@ impl Sluice {
                     .children(d.learned.iter().enumerate().map(|(n, l)| {
                         let key = row_of(l);
                         let rule = suggest(&l.program, &l.place, &l.dest);
+                        let theft = d.theft(&l.dest);
                         let off = match &rule {
+                            _ if theft.is_some() => Some("Data may have been stolen this way. Deal with the incident first."),
                             _ if l.dest == RAW_SOCKET => {
                                 Some("Enforce mode refuses this. If you trust the program, add it to packet_programs on the Rules page.")
                             }
@@ -68,7 +74,7 @@ impl Sluice {
                             Some(s) => s.off.map(|why| why.trim_start_matches("Off because p").trim()),
                         };
                         let off = off.map(|s| if s.starts_with("rograms") { format!("P{s}") } else { s.to_string() });
-                        let on = self.chosen.contains(&key);
+                        let on = self.chosen.contains(&key) && theft.is_none();
                         let tick = Checkbox::new(("tick", n))
                             .checked(on)
                             .disabled(off.is_some())
@@ -94,7 +100,7 @@ impl Sluice {
                             row()
                                 .gap_2()
                                 .child(code(l.dest.clone()).min_w_0().truncate())
-                                .when(unsafe_place, |r| r.child(tag("Check first", Tone::Warn, t))),
+                                .when(unsafe_place || l.incident.is_some(), |r| r.child(tag("Check first", Tone::Warn, t))),
                             quiet(l.count.to_string(), t),
                         )
                         .min_h(px(ROW))

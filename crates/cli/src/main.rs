@@ -1,6 +1,7 @@
 //! `sluice`: talks to the agent on this machine, and checks packages without it.
 mod ai;
 mod packages;
+mod secrets;
 mod suggest;
 
 use std::path::PathBuf;
@@ -19,7 +20,7 @@ sluice resolve ID          Mark it as dealt with. New activity opens it again.
 sluice export              Every incident as JSON, for your records
 sluice explain ID          Ask your AI provider about an incident. Shows what is sent first.
 sluice learned             Destinations seen without a rule
-sluice suggest [--ai]      Turn those into rules for you to review
+sluice suggest [--ai]      Turn those into rules for you to review, and list unwatched secret files
 sluice mode MODE [--now]   learn, guard, enforce or isolate
 sluice apply FILE [--now]  Try a new config
 sluice config              Show the config in use

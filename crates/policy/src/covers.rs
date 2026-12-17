@@ -40,6 +40,15 @@ impl Rule {
 }
 
 impl Config {
+    pub fn watches(&self, path: &Path) -> bool {
+        let exact = glob::MatchOptions {
+            require_literal_separator: true,
+            ..Default::default()
+        };
+        let hit = |w: &crate::Watch| glob::Pattern::new(&w.path).is_ok_and(|p| p.matches_path_with(path, exact));
+        self.watch.iter().any(hit)
+    }
+
     /// When it can't tell, it says no, and the destination stays on the list.
     pub fn covers(&self, program: &str, place: &str, dest: &str) -> bool {
         self.rule.iter().any(|r| r.covers(program, place, dest))

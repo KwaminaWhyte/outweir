@@ -14,7 +14,7 @@ use anyhow::{Context, Result};
 use sluice_alert::{Alert, channels};
 use sluice_correlate::{Engine, Uploads};
 use sluice_dns::{Names, Source, Tunnels};
-use sluice_model::{Dest, Event, Incident, Kind, Mode, Severity};
+use sluice_model::{Dest, Event, Incident, Kind, Mode, Severity, suspect};
 use sluice_policy::{Alerts, Config};
 use sluice_protocol::{Learned, MaliciousPackage, Request, Response, Status};
 use sluice_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
@@ -501,10 +501,12 @@ impl Agent {
             Request::Learned => {
                 self.flush()?;
                 let rows = self.store.observed()?;
+                let incidents = self.store.incidents(MAX_EXPORT)?;
                 Response::Learned(
                     rows.into_iter()
                         .filter(|(s, _)| !self.active.config.covers(&s.program, &s.place, &s.dest))
                         .map(|(s, count)| Learned {
+                            incident: suspect(&incidents, &s.dest).map(|i| i.id.clone()),
                             program: s.program,
                             place: s.place,
                             dest: s.dest,

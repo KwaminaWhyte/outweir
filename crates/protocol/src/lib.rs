@@ -79,6 +79,9 @@ pub struct Learned {
     pub place: String,
     pub dest: String,
     pub count: u64,
+    /// A critical incident that reached the same place.
+    #[serde(default)]
+    pub incident: Option<String>,
 }
 
 impl Learned {

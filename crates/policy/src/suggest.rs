@@ -26,6 +26,12 @@ fn quote(s: &str) -> String {
     toml::Value::String(s.into()).to_string()
 }
 
+/// Config text that watches exactly this file. None when its name can't be written safely.
+pub fn watch_text(path: &std::path::Path) -> Option<String> {
+    let path = path.to_str().filter(|p| !p.contains(char::is_control))?;
+    Some(format!("[[watch]]\npath = {}\n", quote(&glob::Pattern::escape(path))))
+}
+
 /// Splits `api.example.com:443 (tcp)` or `[2001:db8::1]:443 (udp)`.
 pub(crate) fn parts(dest: &str) -> Option<(&str, u16, &str)> {
     let (address, proto) = dest.strip_suffix(')')?.split_once(" (")?;

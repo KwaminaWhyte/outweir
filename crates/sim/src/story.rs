@@ -43,6 +43,12 @@ readers = ["/usr/bin/ssh"]
 
 const LEARNED: &[(&str, &str, &str, u64)] = &[
     (
+        "/usr/bin/node /srv/shop/node_modules/left-pad2/postinstall.js",
+        "ci-runner.service",
+        "collect.example.net:443 (tcp)",
+        1,
+    ),
+    (
         "/usr/bin/node /srv/shop/server.js",
         "shop.service",
         "api.stripe.com:443 (tcp)",

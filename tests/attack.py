@@ -648,6 +648,7 @@ check("rpc: one connection carries many requests", [list(r)[0] for r in rows] ==
 r = cli("suggest")
 check("learn: raw sockets are listed before Enforce refuses them", "packet_programs" in r.stdout, r.stdout[-500:])
 open(f"{T}/suggested.toml", "w").write('mode = "enforce"\n' + r.stdout)
+check("suggest: a place that secrets went to is off", "part of incident" in r.stdout and not any(str(BAD) in x and not x.startswith("#") for x in r.stdout.splitlines()), r.stdout[-900:])
 r = subprocess.run([f"{BIN}/sluiced", "check", "--config", f"{T}/suggested.toml"], capture_output=True, text=True)
 check("suggest: the output is a valid config", r.returncode == 0, r.stderr)
 

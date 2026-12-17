@@ -141,6 +141,11 @@ pub struct Incident {
     pub incomplete: bool,
 }
 
+/// The newest critical incident that reached `dest`, so nobody is told to allow a thief.
+pub fn suspect<'a>(incidents: &'a [Incident], dest: &str) -> Option<&'a Incident> {
+    incidents.iter().find(|i| i.severity == Severity::Critical && i.reached(dest))
+}
+
 impl Incident {
     /// The careful, short version of what was lost.
     pub fn result(&self) -> &'static str {
@@ -150,6 +155,18 @@ impl Incident {
             Some(Exposure::ReadSendBlocked) => "Read, send blocked",
             None => "No known secret",
         }
+    }
+
+    /// Whether data went, or tried to go, to `dest`, written as it is on the review list.
+    /// Here an address can have its name in front: `api.example.com, 203.0.113.9:443 (tcp)`.
+    pub fn reached(&self, dest: &str) -> bool {
+        self.destinations.iter().any(|d| {
+            let Some((name, address)) = d.split_once(", ") else {
+                return d == dest;
+            };
+            let port = address.rfind(':').map_or("", |n| &address[n..]);
+            address == dest || dest.strip_prefix(name) == Some(port)
+        })
     }
 
     /// Installed packages whose files were run, in order. Judged by folder, so it is a lead, not proof.

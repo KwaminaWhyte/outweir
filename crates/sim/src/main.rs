@@ -9,7 +9,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use sluice_model::Mode;
+use sluice_model::{Mode, suspect};
 use sluice_policy::Config;
 use sluice_protocol::{Learned, Request, Response, Status};
 use sluice_sim::Story;
@@ -79,11 +79,13 @@ impl Sim {
                 Response::Done("Open again.".into())
             }
             Request::Learned => {
+                let incidents = self.story.incidents(age);
                 let row = |(program, place, dest, count): (&str, &str, &str, u64)| Learned {
                     program: program.into(),
                     place: place.into(),
                     dest: dest.into(),
                     count: count + age * count / 400,
+                    incident: suspect(&incidents, dest).map(|i| i.id.clone()),
                 };
                 Response::Learned(
                     self.story
