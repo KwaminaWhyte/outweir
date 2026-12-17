@@ -1,12 +1,12 @@
 # Roadmap
 
-**About 44% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
+**About 48% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
 
 | Milestone | Share of v1 | Done |
 |---|---|---|
 | M0 Prove the risky parts | 10% | 50% |
 | M1 Linux agent | 25% | 88% |
-| M2 Desktop app | 20% | 58% |
+| M2 Desktop app | 20% | 80% |
 | M3 macOS protection | 15% | 0% |
 | M4 Windows protection | 15% | 0% |
 | M5 AI help, package checks and release | 15% | 35% |
@@ -48,9 +48,9 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Manage Linux servers over SSH, with an account that can only run `sluice rpc`
 - [x] Review learned destinations and turn them into rules
 - [x] Mark an incident as dealt with; new activity opens it again
-- [ ] Menu bar icon (written, not yet checked by eye; macOS only)
-- [ ] Popup notifications (written, not yet seen working in a signed app)
-- [ ] "Ask" mode
+- [x] Menu bar icon (macOS only)
+- [x] Popup notifications, with buttons
+- [x] "Ask" mode: a new destination is blocked, and you allow it or keep it blocked from the popup or the app
 - [ ] Linux build of the app
 
 ## M3 macOS protection

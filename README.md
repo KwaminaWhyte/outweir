@@ -25,6 +25,7 @@ It starts in Learn mode, which blocks nothing. The config is `/etc/sluice/sluice
 sluice status
 sluice learned         # destinations without a rule
 sluice mode guard      # undoes itself in 5 minutes unless you run: sluice confirm
+sluice mode ask        # or: block every new destination until you allow it, in the app or with `sluice allow`
 sluice incidents
 sluice resolve ID      # marks it as dealt with; new activity opens it again
 sluice export          # every incident as JSON; names files and keys, never their values

@@ -70,8 +70,14 @@ fn main() {
             });
             let target = view.downgrade();
             cx.on_system_notification_response(move |response, cx| {
-                cx.activate(true);
-                let _ = target.update(cx, |this, cx| this.open_tag(&response.tag, cx));
+                let answered = response
+                    .action_id
+                    .is_some_and(|b| target.update(cx, |this, cx| this.press_tag(&response.tag, &b, cx)).unwrap_or(false));
+                // Answering shouldn't pull anyone out of what they were doing.
+                if !answered {
+                    cx.activate(true);
+                    let _ = target.update(cx, |this, cx| this.open_tag(&response.tag, cx));
+                }
             });
             #[cfg(target_os = "macos")]
             match tray::start(&view, cx) {

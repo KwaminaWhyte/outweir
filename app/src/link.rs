@@ -44,6 +44,8 @@ pub enum Job {
     Undo,
     /// Marks an incident as dealt with, or opens it again.
     Resolve(String, bool),
+    /// Ask mode: allow it from now on, or keep blocking it.
+    Answer(String, bool),
 }
 
 pub enum News {
@@ -87,6 +89,7 @@ fn perform(client: &mut Client, job: Job) -> Result<()> {
     let request = match job {
         Job::Keep => Request::Confirm,
         Job::Undo => Request::Undo,
+        Job::Answer(id, allow) => Request::Answer { id, allow },
         Job::Resolve(id, resolved) => Request::Resolve { id, resolved },
         // A break-in is no time for a countdown.
         Job::Mode(mode) => Request::Mode {

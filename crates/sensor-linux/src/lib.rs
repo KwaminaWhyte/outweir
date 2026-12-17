@@ -141,6 +141,16 @@ fn pin(link: FdLink, dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// `enum mode` in the kernel program. Asking happens after the refusal, so the kernel needn't know.
+fn level(mode: Mode) -> u32 {
+    match mode {
+        Mode::Learn => 0,
+        Mode::Guard => 1,
+        Mode::Ask | Mode::Enforce => 2,
+        Mode::Isolate => 3,
+    }
+}
+
 impl Sensor {
     /// `pins` must be on a BPF filesystem. Anything pinned there keeps working if the agent dies.
     pub fn load(pins: &Path, mode: Mode, use_lsm: bool) -> Result<Self> {
@@ -158,7 +168,7 @@ impl Sensor {
         let dns = RingBuf::try_from(bpf.take_map("DNS").context("DNS")?)?;
         let started = RingBuf::try_from(bpf.take_map("STARTED").context("STARTED")?)?;
         let settings = RawSettings {
-            mode: mode as u32,
+            mode: level(mode),
             shapes: 0,
         };
         let mut s = Self {
@@ -286,7 +296,7 @@ impl Sensor {
     }
 
     pub fn set_mode(&mut self, mode: Mode) -> Result<()> {
-        self.settings.mode = mode as u32;
+        self.settings.mode = level(mode);
         self.save_settings()
     }
 

@@ -41,6 +41,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS upload (program TEXT, dest TEXT, hour INTEGER, bytes INTEGER NOT NULL, PRIMARY KEY (program, dest, hour));
              CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, channel TEXT NOT NULL, body TEXT NOT NULL,
                 attempts INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL, error TEXT);
+             CREATE TABLE IF NOT EXISTS refused (program TEXT, place TEXT, dest TEXT, PRIMARY KEY (program, place, dest));
              CREATE TABLE IF NOT EXISTS setting (name TEXT PRIMARY KEY, value TEXT NOT NULL);",
         )?;
         Ok(Self(c))
@@ -93,6 +94,26 @@ impl Store {
                 },
                 r.get::<_, i64>(3)? as u64,
             ))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn refuse(&self, s: &Seen) -> Result<()> {
+        self.0.execute(
+            "INSERT OR REPLACE INTO refused VALUES (?1, ?2, ?3)",
+            [&s.program, &s.place, &s.dest],
+        )?;
+        Ok(())
+    }
+
+    pub fn refused(&self) -> Result<Vec<Seen>> {
+        let mut q = self.0.prepare("SELECT program, place, dest FROM refused")?;
+        let rows = q.query_map([], |r| {
+            Ok(Seen {
+                program: r.get(0)?,
+                place: r.get(1)?,
+                dest: r.get(2)?,
+            })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }

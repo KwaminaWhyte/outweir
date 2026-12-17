@@ -9,7 +9,7 @@ use futures::{
     StreamExt,
     channel::mpsc::{UnboundedSender, unbounded},
 };
-use gpui::{App, AppContext, Context, Entity, Subscription, SystemNotification, Window};
+use gpui::{App, AppContext, Context, Entity, Subscription, SystemNotification, SystemNotificationAction, Window};
 use gpui_component::{
     WindowExt,
     button::ButtonVariant,
@@ -18,12 +18,13 @@ use gpui_component::{
 use sluice_client::Target;
 use sluice_model::{Incident, Mode, Severity};
 use sluice_policy::{Config, suggest};
-use sluice_protocol::Learned;
+use sluice_protocol::{Learned, Question};
 
 use crate::{
     kit::count,
     link::{Job, News, Snapshot, Start},
     machines,
+    pages::mode_name,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +62,19 @@ pub struct Machine {
     jobs: Sender<Job>,
     /// Open incidents already announced. None until the first answer.
     known: Option<HashSet<String>>,
+    /// Questions already announced.
+    asked: HashSet<String>,
 }
+
+impl Machine {
+    /// Blocked connections waiting for an answer.
+    pub fn questions(&self) -> usize {
+        self.data.as_ref().map_or(0, |d| d.status.questions.len())
+    }
+}
+
+/// Marks the tag of a popup that asks something.
+const ASK: &str = "ask/";
 
 /// A row of the Review page: the program, where it ran, and the destination.
 pub type Row = (String, String, String);
@@ -91,6 +104,59 @@ pub fn announce<'a>(machine: &str, new: &[&'a Incident]) -> Option<(&'a Incident
         (n, _) => count(n, "critical incident"),
     };
     Some((worst, format!("{machine}: {what}")))
+}
+
+/// The name a person knows a program by.
+pub fn short(program: &str) -> &str {
+    let exe = program.split(' ').next().unwrap_or(program);
+    exe.rsplit('/').next().unwrap_or(exe)
+}
+
+/// Programs choose their own names, so a name must not be able to write its own message in a popup.
+fn plain(text: &str) -> String {
+    let odd = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let clean: String = text.chars().filter(|c| !odd(*c)).collect();
+    if clean.chars().count() > 80 {
+        return clean.chars().take(79).chain(['\u{2026}']).collect();
+    }
+    clean
+}
+
+/// One popup for the questions that arrived together. Only a single one can be answered from it.
+pub fn popup_for(id: usize, machine: &str, new: &[&Question]) -> Option<SystemNotification> {
+    let (first, rest) = new.split_first()?;
+    let button = |id: &'static str, label: &'static str| SystemNotificationAction {
+        id: id.into(),
+        label: label.into(),
+    };
+    let (title, body, actions) = if rest.is_empty() {
+        let who = if first.place.is_empty() {
+            first.program.clone()
+        } else {
+            format!("{} in {}", first.program, first.place)
+        };
+        let mut buttons = vec![button("refuse", "Keep Blocking")];
+        if first.cannot.is_none() {
+            buttons.insert(0, button("allow", "Allow"));
+        }
+        (
+            format!("{machine}: {} was blocked", plain(short(&first.program))),
+            format!("It wanted to reach {}.\n{}", plain(&first.dest), plain(&who)),
+            buttons,
+        )
+    } else {
+        (
+            format!("{machine}: {} blocked", count(new.len(), "connection")),
+            "Open Sluice to allow them or keep them blocked.".into(),
+            vec![],
+        )
+    };
+    Some(SystemNotification {
+        tag: format!("{id}/{ASK}{}", if rest.is_empty() { first.id.as_str() } else { "" }).into(),
+        title: title.into(),
+        body: body.into(),
+        actions,
+    })
 }
 
 /// Critical, and nobody has dealt with it yet.
@@ -205,6 +271,7 @@ impl Sluice {
             busy: false,
             id: self.next,
             known: None,
+            asked: HashSet::new(),
         });
     }
 
@@ -227,6 +294,18 @@ impl Sluice {
                         });
                     }
                 }
+                // The window shows the ones that were already waiting when the app opened.
+                let new: Vec<&Question> = s.status.questions.iter().filter(|q| !m.asked.contains(&q.id)).collect();
+                if m.known.is_some()
+                    && let Some(p) = popup_for(id, &m.name, &new)
+                {
+                    cx.show_system_notification(p);
+                }
+                let open: HashSet<String> = s.status.questions.iter().map(|q| q.id.clone()).collect();
+                for gone in m.asked.difference(&open) {
+                    cx.dismiss_system_notification(&format!("{id}/{ASK}{gone}")).detach();
+                }
+                m.asked = open;
                 m.known = Some(ids);
                 m.deadline = s.status.confirm_seconds_left.map(|n| Instant::now() + Duration::from_secs(n));
                 (m.lost, m.seen, m.data) = (None, Some(Instant::now()), Some(*s));
@@ -250,9 +329,11 @@ impl Sluice {
         let open = |m: &Machine| m.data.as_ref().map_or(0, |d| d.incidents.iter().filter(|i| is_open(i)).count());
         let total = self.machines.iter().map(open).sum();
         let lost = self.machines.iter().filter(|m| m.lost.is_some()).count();
+        let waiting: usize = self.machines.iter().map(Machine::questions).sum();
         let text = match self.machines.as_slice() {
             [] => "No machines yet".into(),
             _ if total > 0 => format!("{} to look at", count(total, "critical incident")),
+            _ if waiting > 0 => format!("{} to answer", count(waiting, "question")),
             _ if lost > 0 => format!("{} can't be reached", count(lost, "machine")),
             all if all.iter().any(|m| m.data.is_none()) => "Connecting".into(),
             all => format!("{}, nothing critical", count(all.len(), "machine")),
@@ -266,7 +347,12 @@ impl Sluice {
         if let Some(n) = self.machines.iter().position(open) {
             self.choose_machine(n, cx);
             self.go(Page::Incidents, cx);
-        } else if let Some(n) = self.machines.iter().position(|m| m.lost.is_some()) {
+        } else if let Some(n) = self
+            .machines
+            .iter()
+            .position(|m| m.questions() > 0)
+            .or(self.machines.iter().position(|m| m.lost.is_some()))
+        {
             self.choose_machine(n, cx);
         }
     }
@@ -297,10 +383,26 @@ impl Sluice {
     /// From a clicked notification, whose tag is `machine/incident`.
     pub fn open_tag(&mut self, tag: &str, cx: &mut Context<Self>) {
         let Some((id, incident)) = tag.split_once('/') else { return };
+        let question = incident.starts_with(ASK);
         if let Some(n) = self.machines.iter().position(|m| m.id.to_string() == id) {
             self.choose_machine(n, cx);
-            self.open_incident(incident.into(), cx);
+            // Questions wait on the Overview page.
+            if !question {
+                self.open_incident(incident.into(), cx);
+            }
         }
+    }
+
+    /// From a button on a notification. True when that was all there was to do.
+    pub fn press_tag(&mut self, tag: &str, button: &str, cx: &mut Context<Self>) -> bool {
+        let Some((id, question)) = tag.split_once('/') else { return false };
+        let Some(question) = question.strip_prefix(ASK) else { return false };
+        let Some(m) = self.machines.iter_mut().find(|m| m.id.to_string() == id) else {
+            return false;
+        };
+        m.busy = m.jobs.send(Job::Answer(question.into(), button == "allow")).is_ok();
+        cx.notify();
+        true
     }
 
     pub fn open_incident(&mut self, id: String, cx: &mut Context<Self>) {
@@ -339,12 +441,13 @@ impl Sluice {
                     .to_string(),
                 "Isolate now",
             ),
-            Mode::Enforce if new > 0 => (
-                "Switch to Enforce?".to_string(),
+            Mode::Enforce | Mode::Ask if new > 0 => (
+                format!("Switch to {}?", mode_name(mode)),
                 format!(
-                    "{} without a rule will be blocked. Review them first if you aren't sure. The change undoes itself \
+                    "{} without a rule will be blocked{}. Review them first if you aren't sure. The change undoes itself \
                      in 5 minutes unless you keep it.",
-                    count(new, "known destination")
+                    count(new, "known destination"),
+                    if mode == Mode::Ask { " until you answer" } else { "" }
                 ),
                 "Switch",
             ),

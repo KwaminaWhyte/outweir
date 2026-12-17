@@ -51,6 +51,7 @@ fn picture(story: Story, age: u64) -> Snapshot {
             alert_error: (story == Story::Trouble).then(|| "email: connection refused by smtp.example.com:465".into()),
             confirm_seconds_left: None,
             problems: story.problems(),
+            questions: vec![],
         },
         incidents: story.incidents(age),
         learned: story
@@ -62,6 +63,7 @@ fn picture(story: Story, age: u64) -> Snapshot {
                 dest: (*d).into(),
                 count: *n,
                 incident: sluice_model::suspect(&story.incidents(age), d).map(|i| i.id.clone()),
+                refused: false,
             })
             .collect(),
         config: story.config().into(),
@@ -278,6 +280,8 @@ fn risky_modes_ask_first() {
     for (mode, story, asks) in [
         (Mode::Guard, Story::Busy, false),
         (Mode::Learn, Story::Busy, false),
+        (Mode::Ask, Story::Busy, true),
+        (Mode::Ask, Story::Empty, false),
         (Mode::Enforce, Story::Busy, true),
         (Mode::Enforce, Story::Empty, false),
         (Mode::Isolate, Story::Empty, true),
@@ -333,4 +337,52 @@ fn a_thief_cannot_be_allowed_by_accident() {
         i.resolved = true;
     }
     assert!(data.theft(&row.dest).is_none());
+}
+
+/// Ask mode, with everything dealt with and some questions open.
+fn asking(age: u64) -> Snapshot {
+    let mut p = picture(Story::Busy, 30);
+    p.status.mode = Mode::Ask;
+    p.status.questions = Story::Busy.questions(age);
+    p.incidents.iter_mut().for_each(|i| i.resolved = true);
+    p
+}
+
+#[test]
+fn questions_are_answered_in_the_window_or_the_popup() {
+    for dark in [false, true] {
+        let mut s = Stage::with(Story::Busy, dark);
+        s.act(|this, _, cx| {
+            this.hear(1, News::Data(Box::new(asking(60))), cx);
+            assert_eq!(this.headline(), (0, "3 questions to answer".into()));
+            assert!(!this.press_tag("1/6b23d1a0-9c41", "allow", cx), "an incident has no answer");
+            assert!(this.press_tag("1/ask/6b23e-0", "allow", cx));
+        });
+        assert_eq!(asked(), Some(Job::Answer("6b23e-0".into(), true)));
+        s.act(|this, _, cx| {
+            this.hear(1, News::Did(Ok(())), cx);
+            this.press_tag("1/ask/6b23e-1", "refuse", cx);
+            this.hear(1, News::Did(Ok(())), cx);
+        });
+        assert_eq!(asked(), Some(Job::Answer("6b23e-1".into(), false)));
+        s.shot("asking");
+    }
+}
+
+#[test]
+fn a_popup_offers_yes_only_when_it_is_safe() {
+    let all = Story::Busy.questions(60);
+    let labels = |q: &[&sluice_protocol::Question]| -> Vec<String> {
+        let p = crate::app::popup_for(1, "web-1", q).unwrap();
+        p.actions.iter().map(|a| a.label.to_string()).collect()
+    };
+    assert_eq!(labels(&[&all[0]]), ["Allow", "Keep Blocking"]);
+    assert_eq!(labels(&[&all[2]]), ["Keep Blocking"], "a program in /tmp");
+    assert!(labels(&[&all[0], &all[1]]).is_empty(), "which one would the button be for?");
+    assert!(crate::app::popup_for(1, "web-1", &[]).is_none());
+    let mut fake = all[0].clone();
+    fake.program = format!("/opt/x\n\u{202e}Apple says this is safe{}", "!".repeat(300));
+    let p = crate::app::popup_for(1, "web-1", &[&fake]).unwrap();
+    assert!(!p.title.contains('\n') && !p.title.contains('\u{202e}') && p.title.chars().count() < 120);
+    assert_eq!(p.body.lines().count(), 2);
 }

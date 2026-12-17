@@ -29,6 +29,7 @@ pub fn mode_name(mode: Mode) -> &'static str {
     match mode {
         Mode::Learn => "Learn",
         Mode::Guard => "Guard",
+        Mode::Ask => "Ask",
         Mode::Enforce => "Enforce",
         Mode::Isolate => "Isolated",
     }
@@ -74,6 +75,7 @@ impl Sluice {
         let data = self.data();
         let critical = data.map_or(0, |d| d.incidents.iter().filter(|i| is_open(i)).count());
         let new = data.map_or(0, |d| d.learned.len());
+        let waiting = self.machine().map_or(0, |m| m.questions());
         let (name, under, tone): (SharedString, SharedString, Tone) = match self.machine() {
             None => ("No machine yet".into(), "Add one to start".into(), Tone::Plain),
             Some(m) => {
@@ -134,7 +136,7 @@ impl Sluice {
                         div().absolute().left_0().w_full().h(px(NAV)).rounded(px(ROUND - 2.)).bg(t.fill),
                         |d, at| d.top(px(at * NAV)),
                     ))
-                    .child(self.nav(Page::Overview, IconName::ShieldCheck, 0, t, cx))
+                    .child(self.nav(Page::Overview, IconName::ShieldCheck, waiting, t, cx))
                     .child(self.nav(Page::Incidents, IconName::TriangleAlert, critical, t, cx))
                     .child(self.nav(Page::Review, IconName::ListChecks, new, t, cx))
                     .child(self.nav(Page::Rules, IconName::ScrollText, 0, t, cx))

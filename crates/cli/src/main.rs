@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use sluice_client::{call_local, relay};
 use sluice_model::{Incident, Mode, Severity};
-use sluice_protocol::{Request, Response, SOCKET, Status};
+use sluice_protocol::{Question, Request, Response, SOCKET, Status};
 
 pub const CONFIG: &str = "/etc/sluice/sluice.toml";
 const HELP: &str = "\
@@ -21,7 +21,10 @@ sluice export              Every incident as JSON, for your records
 sluice explain ID          Ask your AI provider about an incident. Shows what is sent first.
 sluice learned             Destinations seen without a rule
 sluice suggest [--ai]      Turn those into rules for you to review, and list unwatched secret files
-sluice mode MODE [--now]   learn, guard, enforce or isolate
+sluice mode MODE [--now]   learn, guard, ask, enforce or isolate
+sluice questions           What Ask mode is blocking until you decide
+sluice allow ID            Allow it from now on, by adding a rule
+sluice refuse ID           Keep blocking it, and don't ask again
 sluice apply FILE [--now]  Try a new config
 sluice config              Show the config in use
 sluice confirm             Keep the last change
@@ -64,8 +67,28 @@ fn status(s: &Status) {
     if let Some(n) = s.confirm_seconds_left {
         println!("Pending   undoes itself in {n} s unless you run `sluice confirm`");
     }
+    if !s.questions.is_empty() {
+        println!("Waiting   {} blocked until you answer. See `sluice questions`.", s.questions.len());
+    }
     for p in &s.problems {
         println!("Problem   {p}");
+    }
+}
+
+fn questions(list: &[Question]) {
+    if list.is_empty() {
+        println!("Nothing is waiting for an answer.");
+    }
+    for q in list {
+        let place = if q.place.is_empty() {
+            String::new()
+        } else {
+            format!(" in {}", q.place)
+        };
+        println!("{:<12} {}{place}  ->  {}  ({} tries)", q.id, q.program, q.dest, q.count);
+        if let Some(why) = &q.cannot {
+            println!("{:<12} {why}", "");
+        }
     }
 }
 
@@ -84,12 +107,12 @@ fn main() -> Result<()> {
     let confirm_within = (!now).then_some(300);
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let request = match words[..] {
-        ["status"] => Request::Status,
+        ["status"] | ["questions"] => Request::Status,
         ["incidents"] | ["show" | "explain", _] => Request::Incidents,
         ["export"] => Request::Export,
         ["learned"] | ["suggest"] => Request::Learned,
         ["mode", m] => {
-            let mode: Mode = serde_json::from_value(m.into()).context("the modes are learn, guard, enforce and isolate")?;
+            let mode: Mode = serde_json::from_value(m.into()).context("the modes are learn, guard, ask, enforce and isolate")?;
             Request::Mode {
                 mode,
                 confirm_within: confirm_within.filter(|_| mode != Mode::Isolate),
@@ -98,6 +121,10 @@ fn main() -> Result<()> {
         ["apply", file] => Request::Apply {
             config: std::fs::read_to_string(file)?,
             confirm_within,
+        },
+        ["allow" | "refuse", id] => Request::Answer {
+            id: id.into(),
+            allow: words[0] == "allow",
         },
         ["confirm"] => Request::Confirm,
         ["undo"] => Request::Undo,
@@ -112,6 +139,7 @@ fn main() -> Result<()> {
         }
     };
     match call(&request)? {
+        Response::Status(s) if words[..] == ["questions"] => questions(&s.questions),
         Response::Status(s) => status(&s),
         Response::Incidents(list) => match words[..] {
             ["show", id] => print!("{}", list.iter().find(|i| i.id == id).context("no incident with that ID")?.report()),

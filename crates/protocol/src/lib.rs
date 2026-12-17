@@ -31,6 +31,11 @@ pub enum Request {
         id: String,
         resolved: bool,
     },
+    /// Ask mode: allow adds a rule, no keeps it blocked without asking again.
+    Answer {
+        id: String,
+        allow: bool,
+    },
     /// Sent by the daily package check.
     MaliciousPackage(MaliciousPackage),
 }
@@ -69,6 +74,23 @@ pub struct Status {
     pub confirm_seconds_left: Option<u64>,
     /// Anything that makes protection weaker than the config suggests.
     pub problems: Vec<String>,
+    /// Ask mode: blocked until someone answers.
+    #[serde(default)]
+    pub questions: Vec<Question>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Question {
+    pub id: String,
+    pub program: String,
+    pub place: String,
+    pub dest: String,
+    /// Attempts so far.
+    pub count: u64,
+    /// The latest one, in seconds since 1970.
+    pub last: u64,
+    /// Why it can't be allowed with one click.
+    pub cannot: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -82,6 +104,9 @@ pub struct Learned {
     /// A critical incident that reached the same place.
     #[serde(default)]
     pub incident: Option<String>,
+    /// Someone answered no when asked about it.
+    #[serde(default)]
+    pub refused: bool,
 }
 
 impl Learned {

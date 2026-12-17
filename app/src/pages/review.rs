@@ -66,14 +66,13 @@ impl Sluice {
                         let rule = suggest(&l.program, &l.place, &l.dest);
                         let theft = d.theft(&l.dest);
                         let off = match &rule {
-                            _ if theft.is_some() => Some("Data may have been stolen this way. Deal with the incident first."),
-                            _ if l.dest == RAW_SOCKET => {
-                                Some("Enforce mode refuses this. If you trust the program, add it to packet_programs on the Rules page.")
-                            }
-                            None => Some("No safe rule can be written for this one."),
-                            Some(s) => s.off.map(|why| why.trim_start_matches("Off because p").trim()),
+                            _ if theft.is_some() => Some("Data may have been stolen this way. Deal with the incident first.".into()),
+                            _ if l.dest == RAW_SOCKET => Some(
+                                "Enforce mode refuses this. If you trust the program, add it to packet_programs on the Rules page.".into(),
+                            ),
+                            None => Some("No safe rule can be written for this one.".into()),
+                            Some(s) => s.reason(),
                         };
-                        let off = off.map(|s| if s.starts_with("rograms") { format!("P{s}") } else { s.to_string() });
                         let on = self.chosen.contains(&key) && theft.is_none();
                         let tick = Checkbox::new(("tick", n))
                             .checked(on)
@@ -100,6 +99,7 @@ impl Sluice {
                             row()
                                 .gap_2()
                                 .child(code(l.dest.clone()).min_w_0().truncate())
+                                .when(l.refused, |r| r.child(tag("You said no", Tone::Plain, t)))
                                 .when(unsafe_place || l.incident.is_some(), |r| r.child(tag("Check first", Tone::Warn, t))),
                             quiet(l.count.to_string(), t),
                         )

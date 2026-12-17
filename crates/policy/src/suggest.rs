@@ -15,6 +15,15 @@ pub struct Suggestion {
 }
 
 impl Suggestion {
+    /// `off` as a sentence for a person. None when the rule is ready to use.
+    pub fn reason(&self) -> Option<String> {
+        let why = self.off?;
+        Some(
+            why.strip_prefix("Off because p")
+                .map_or_else(|| why.into(), |rest| format!("P{rest}")),
+        )
+    }
+
     pub fn text(&self) -> String {
         let Some(why) = self.off else { return self.rule.clone() };
         let lines: String = self.rule.lines().map(|l| format!("# {l}\n")).collect();

@@ -3,6 +3,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
 use sluice_model::{Exposure, Incident, Mode, RAW_SOCKET, SecretFile, Severity};
+use sluice_policy::suggest;
+use sluice_protocol::Question;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Story {
@@ -119,6 +121,27 @@ impl Story {
 
     pub fn learned(self) -> &'static [(&'static str, &'static str, &'static str, u64)] {
         if self == Self::Empty { &[] } else { LEARNED }
+    }
+
+    /// One waits from the start, the others arrive after 10 and 15 seconds.
+    pub fn questions(self, age: u64) -> Vec<Question> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let asked = [
+            (0, "/usr/bin/git", "gitlab.example.com:443 (tcp)"),
+            (10, "/usr/bin/cargo", "static.crates.io:443 (tcp)"),
+            (15, "/tmp/.x/kworker", "203.0.113.9:4444 (tcp)"),
+        ];
+        let due = asked.iter().enumerate().filter(|(_, (at, ..))| *at <= age && self != Self::Empty);
+        due.map(|(n, (_, program, dest))| Question {
+            id: format!("6b23e-{n}"),
+            program: (*program).into(),
+            place: String::new(),
+            dest: (*dest).into(),
+            count: 3,
+            last: now,
+            cannot: suggest(program, "", dest).and_then(|s| s.reason()),
+        })
+        .collect()
     }
 
     pub fn problems(self) -> Vec<String> {

@@ -157,6 +157,7 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <li>A container rule covers everything in that container, not one program. Names that only exist inside Docker's own DNS can't be used as <code>host</code>, because a program in the container could fake the answer. Use <code>container</code> instead.</li>
 <li>The service or container shown for a program is found just after the event, so one that lived for a moment can be missing. Services that a user runs themselves aren't named, because users can choose any name.</li>
 <li>The package shown for an incident is judged by the folder its files are in. Malware can run from another package's folder, so treat it as a lead.</li>
+<li><b>Ask mode relies on judgement:</b> someone who allows everything is not protected. Sluice offers no quick yes for a program that read a secret, for a place data was stolen to, for interpreters without a service, or for programs in folders others can write to. At most 20 questions are open at once; more are reported as incidents.</li>
 <li>A service or container that starts is recognised within about 100 ms. A connection made sooner can be refused in Enforce mode.</li>
 <li>The AI can still be wrong or talked into a misleading explanation. The recorded facts are always shown above it.</li>
 <li>The package check knows only what is in lockfiles and public lists, so a new malicious package is missed until someone reports it.</li></ul>

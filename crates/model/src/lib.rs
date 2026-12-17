@@ -7,16 +7,17 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-#[repr(u32)]
 pub enum Mode {
     /// Allow everything, record it, still report thefts.
-    Learn = 0,
+    Learn,
     /// Allow unknown destinations until a process reads a secret.
-    Guard = 1,
+    Guard,
+    /// Deny every destination without a rule, and ask about each.
+    Ask,
     /// Deny every destination without a rule.
-    Enforce = 2,
+    Enforce,
     /// Deny everything except rules and management ports, including open connections.
-    Isolate = 3,
+    Isolate,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

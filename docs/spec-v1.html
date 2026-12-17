@@ -126,7 +126,7 @@ xtask/             single verification command</code></pre>
 <div class="tw"><table><tr><th>Mode</th><th>Unknown connection</th><th>Default for</th></tr>
 <tr><td>Learn</td><td>Allowed and recorded. High-risk patterns still alert.</td><td>First 7 days everywhere</td></tr>
 <tr><td>Guard</td><td>Allowed, until the program reads a watched secret. Then denied.</td><td>Servers, after Learn</td></tr>
-<tr><td>Ask</td><td>Held or denied until you choose</td><td>Desktops</td></tr>
+<tr><td>Ask</td><td>Denied until you allow it, then the retry works. A yes adds a rule, a no is remembered.</td><td>Desktops</td></tr>
 <tr><td>Enforce</td><td>Denied and reported</td><td>Servers with a reviewed ruleset</td></tr>
 <tr><td>Isolate</td><td>Everything denied except management and alerts</td><td>Emergency button</td></tr></table></div>
 <p>A rule joins <b>who</b> (program, parent, user, service or container), <b>where</b> (domain, IP range, port) and <b>how long</b> (once, until restart, always).</p>

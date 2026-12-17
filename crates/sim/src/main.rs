@@ -10,7 +10,7 @@ use std::{
 
 use anyhow::{Context, Result};
 use sluice_model::{Mode, suspect};
-use sluice_policy::Config;
+use sluice_policy::{Config, suggest};
 use sluice_protocol::{Learned, Request, Response, Status};
 use sluice_sim::Story;
 
@@ -20,6 +20,8 @@ struct Sim {
     mode: Mode,
     config: String,
     resolved: HashSet<String>,
+    /// Destinations answered with no.
+    refused: HashSet<String>,
     undo: Option<(Mode, String, Instant)>,
 }
 
@@ -64,6 +66,13 @@ impl Sim {
                     .as_ref()
                     .map(|(_, _, at)| at.saturating_duration_since(Instant::now()).as_secs()),
                 problems: self.story.problems(),
+                questions: if self.mode == Mode::Ask {
+                    let mut list = self.story.questions(age);
+                    list.retain(|q| !self.refused.contains(&q.dest) && !config.covers(&q.program, &q.place, &q.dest));
+                    list
+                } else {
+                    vec![]
+                },
             }),
             Request::Incidents | Request::Export => {
                 let mut list = self.story.incidents(age);
@@ -86,6 +95,7 @@ impl Sim {
                     dest: dest.into(),
                     count: count + age * count / 400,
                     incident: suspect(&incidents, dest).map(|i| i.id.clone()),
+                    refused: self.refused.contains(dest),
                 };
                 Response::Learned(
                     self.story
@@ -109,6 +119,17 @@ impl Sim {
                 Response::Done("Went back to the previous rules.".into())
             }
             Request::Confirm | Request::Undo => Response::Error("nothing is waiting".into()),
+            Request::Answer { id, allow } => {
+                let list = self.story.questions(u64::MAX);
+                let q = list.iter().find(|q| q.id == id).context("that question is no longer open")?;
+                if allow {
+                    let rule = suggest(&q.program, &q.place, &q.dest).context("no safe rule can be written for this one")?;
+                    self.config = format!("{}\n\n{}", self.config.trim_end(), rule.text());
+                } else {
+                    self.refused.insert(q.dest.clone());
+                }
+                Response::Done("Done.".into())
+            }
             Request::MaliciousPackage(_) => Response::Done("Recorded.".into()),
         })
     }
@@ -136,6 +157,7 @@ fn main() -> Result<()> {
         story,
         started: Instant::now(),
         resolved: HashSet::new(),
+        refused: HashSet::new(),
         undo: None,
     }));
     println!("pretending to be an agent on {socket}");

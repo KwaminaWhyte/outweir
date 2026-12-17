@@ -1,13 +1,16 @@
 use gpui::{Context, FontWeight, SharedString, div, prelude::*, px, relative};
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::{
+    Disableable, Sizable,
+    button::{Button, ButtonVariants},
+};
 use gpui_kit_assets::IconName;
 use sluice_model::Mode;
 
 use super::{incidents::level, mode_name};
 use crate::{
-    app::{Page, Sluice, is_open, now},
-    kit::{PAD, ROUND, ROW, SMALL, TITLE, Tokens, Tone, ago, col, count, heading, icon, lift, page_body, panel, quiet, row, rows},
-    link::Snapshot,
+    app::{Page, Sluice, is_open, now, short},
+    kit::{PAD, ROUND, ROW, SMALL, TITLE, Tokens, Tone, ago, code, col, count, heading, icon, lift, page_body, panel, quiet, row, rows},
+    link::{Job, Snapshot},
     motion::{enter, glide},
 };
 
@@ -27,6 +30,13 @@ fn verdict(d: &Snapshot) -> (IconName, Tone, String, &'static str) {
             Tone::Bad,
             format!("{} to look at", count(critical, "critical incident")),
             "Each one says what was read, where it went and what to replace.",
+        )
+    } else if !d.status.questions.is_empty() {
+        (
+            IconName::ShieldQuestionMark,
+            Tone::Warn,
+            format!("{} waiting for you", count(d.status.questions.len(), "connection")),
+            "Blocked until you allow them. If you don't know a program, keep it blocked.",
         )
     } else if d.status.mode == Mode::Learn {
         (
@@ -52,9 +62,13 @@ fn verdict(d: &Snapshot) -> (IconName, Tone, String, &'static str) {
     }
 }
 
-const MODES: [(Mode, &str); 4] = [
+const MODES: [(Mode, &str); 5] = [
     (Mode::Learn, "Learn records everything and blocks nothing."),
     (Mode::Guard, "Guard blocks unknown destinations once a program has read a secret."),
+    (
+        Mode::Ask,
+        "Ask blocks every new destination until you allow it. Keep this app running to be asked.",
+    ),
     (Mode::Enforce, "Enforce blocks everything without a rule."),
     (Mode::Isolate, "Isolate cuts everything except your rules and SSH, at once."),
 ];
@@ -130,6 +144,65 @@ impl Sluice {
             .child(enter(("about", shown as usize), 0., quiet(about, t).px_1().text_size(px(SMALL))))
     }
 
+    /// Blocked connections, each with a yes and a no.
+    fn questions(&self, d: &Snapshot, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.machine().is_none_or(|m| m.busy || m.lost.is_some());
+        let button = |n: usize, label: &'static str, id: &str, allow: bool, cx: &mut Context<Self>| {
+            let id = id.to_string();
+            Button::new((label, n))
+                .small()
+                .label(label)
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, _, cx| this.send(Job::Answer(id.clone(), allow), cx)))
+        };
+        let lines = d.status.questions.iter().enumerate().map(|(n, q)| {
+            let theft = d.theft(&q.dest).is_some();
+            let who = if q.place.is_empty() {
+                q.program.clone()
+            } else {
+                format!("{} in {}", q.program, q.place)
+            };
+            let why = if theft {
+                Some("Data may have been stolen this way. Deal with the incident first.".to_string())
+            } else {
+                q.cannot.clone()
+            };
+            let line = row()
+                .gap_3()
+                .px_4()
+                .py_3()
+                .child(
+                    col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_1()
+                        .child(
+                            row()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(short(&q.program).to_string()),
+                                )
+                                .child(quiet("to", t).flex_none())
+                                .child(code(q.dest.clone()).min_w_0().truncate()),
+                        )
+                        .child(quiet(format!("{who}. {}", count(q.count as usize, "attempt")), t).text_size(px(SMALL)))
+                        .when_some(why.clone(), |c, why| {
+                            c.child(div().text_size(px(SMALL)).text_color(t.warn).child(why))
+                        }),
+                )
+                .child(button(n, "Keep blocking", &q.id, false, cx))
+                .when(why.is_none(), |r| r.child(button(n, "Allow", &q.id, true, cx).primary()));
+            enter(SharedString::from(q.id.clone()), -6., div().child(line))
+        });
+        col()
+            .gap_3()
+            .child(heading("Waiting for your answer"))
+            .child(rows(lines.collect::<Vec<_>>(), t))
+    }
+
     pub fn overview_page(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(d) = self.data() else { return page_body("overview") };
         let (mark, tone, head, about) = verdict(d);
@@ -182,6 +255,7 @@ impl Sluice {
                     }),
             )
             .child(self.modes(d, t, cx))
+            .when(!s.questions.is_empty(), |p| p.child(self.questions(d, t, cx)))
             .child(
                 panel(t)
                     .flex_row()

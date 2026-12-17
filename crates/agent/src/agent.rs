@@ -10,12 +10,12 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use sluice_alert::{Alert, channels};
 use sluice_correlate::{Engine, Uploads};
 use sluice_dns::{Names, Source, Tunnels};
 use sluice_model::{Dest, Event, Incident, Kind, Mode, Severity, suspect};
-use sluice_policy::{Alerts, Config};
+use sluice_policy::{Alerts, Config, suggest};
 use sluice_protocol::{Learned, MaliciousPackage, Request, Response, Status};
 use sluice_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
 use sluice_store::{Seen, Store};
@@ -23,6 +23,7 @@ use sluice_store::{Seen, Store};
 use crate::{
     Paths,
     places::Places,
+    questions::Questions,
     resolve::Resolver,
     server::{self, Call},
 };
@@ -47,6 +48,15 @@ impl Active {
     fn mode(&self) -> Mode {
         self.mode.unwrap_or(self.config.mode)
     }
+
+    fn with_rule(&self, rule: &str) -> Result<Self> {
+        let text = format!("{}\n\n{rule}", self.text.trim_end());
+        Ok(Self {
+            config: Config::parse(&text)?,
+            text,
+            mode: self.mode,
+        })
+    }
 }
 
 struct Agent {
@@ -59,6 +69,7 @@ struct Agent {
     places: Places,
     tunnels: Tunnels,
     uploads: Uploads,
+    questions: Questions,
     active: Active,
     /// What to return to, and when, unless the change is confirmed.
     undo: Option<(Active, Instant)>,
@@ -108,6 +119,7 @@ pub fn run(paths: Paths) -> Result<()> {
         .trim()
         .to_string();
     let uploads = Uploads::load(store.uploads()?);
+    let questions = Questions::new(store.refused()?);
     let mut agent = Agent {
         paths,
         sensor,
@@ -118,6 +130,7 @@ pub fn run(paths: Paths) -> Result<()> {
         places: Places::default(),
         tunnels: Tunnels::default(),
         uploads,
+        questions,
         active,
         undo: None,
         pushed: KernelConfig::default(),
@@ -222,7 +235,7 @@ impl Agent {
             );
         }
         let packet = open_packet_sockets();
-        if packet > 0 && self.active.mode() >= Mode::Enforce {
+        if packet > 0 && self.active.mode() >= Mode::Ask {
             problems.push(format!("{packet} packet sockets were already open and are not controlled"));
         }
         self.problems = problems;
@@ -345,11 +358,73 @@ impl Agent {
                 *self.seen.entry(key).or_default() += 1;
             }
         }
+        if self.asks(e)? {
+            return Ok(());
+        }
         let files = &self.resolver.files;
         let Some(change) = self.engine.on_event(e, now(), |id| files.get(&id).cloned()) else {
             return Ok(());
         };
         self.record(&change.incident, change.alert)
+    }
+
+    /// Ask mode: turns a refusal into a question. False when it has to be reported as usual:
+    /// after a secret was read, or where data was stolen to, a quick yes would be dangerous.
+    fn asks(&mut self, e: &Event) -> Result<bool> {
+        let Some(dest) = e.dest.filter(|_| e.denied && e.taint == 0 && self.active.mode() == Mode::Ask) else {
+            return Ok(false);
+        };
+        let seen = Seen {
+            program: e.program.clone(),
+            place: e.place.clone().unwrap_or_default(),
+            dest: seen_as(dest, e.domain.as_deref()),
+        };
+        if self.questions.repeats(&seen, now()) {
+            return Ok(true);
+        }
+        if self.questions.full() || self.theft(&seen.dest)?.is_some() {
+            return Ok(false);
+        }
+        self.questions.ask(&seen, now());
+        Ok(true)
+    }
+
+    /// An open critical incident that reached this destination.
+    fn theft(&self, dest: &str) -> Result<Option<String>> {
+        let mut incidents = self.store.incidents(MAX_EXPORT)?;
+        incidents.retain(|i| !i.resolved);
+        Ok(suspect(&incidents, dest).map(|i| i.id.clone()))
+    }
+
+    fn answer(&mut self, id: &str, allow: bool) -> Result<Response> {
+        if !allow {
+            let seen = self.questions.refuse(id).context("that question is no longer open")?;
+            self.store.refuse(&seen)?;
+            return Ok(Response::Done("It stays blocked, and won't be asked again.".into()));
+        }
+        let q = self.questions.get(id).context("that question is no longer open")?.clone();
+        if let Some(incident) = self.theft(&q.dest)? {
+            bail!("data may have been stolen this way, so deal with incident {incident} first");
+        }
+        let rule = suggest(&q.program, &q.place, &q.dest)
+            .filter(|s| s.off.is_none())
+            .context("no safe rule can be written for this one")?;
+        // The saved rules, which differ from the active ones while a change is being tried.
+        let saved = self.undo.as_ref().map_or(&self.active, |(a, _)| a).with_rule(&rule.text())?;
+        let on_disk = fs::read_to_string(&self.paths.config)?;
+        let expected = self.undo.as_ref().map_or(&self.active, |(a, _)| a);
+        ensure!(
+            on_disk == expected.text,
+            "{} was edited by hand. Run `sluice apply` on it first, so your edits aren't lost",
+            self.paths.config.display()
+        );
+        let next = self.active.with_rule(&rule.text())?;
+        self.activate(next)?;
+        self.persist(&saved)?;
+        if let Some((safe, _)) = &mut self.undo {
+            *safe = saved;
+        }
+        Ok(Response::Done(format!("Allowed from now on, with the rule \"{}\".", rule.name)))
     }
 
     fn record(&self, incident: &Incident, alert: bool) -> Result<()> {
@@ -444,9 +519,9 @@ impl Agent {
         result
     }
 
-    fn persist(&self) -> Result<()> {
-        write_atomic(&self.paths.config, &self.active.text)?;
-        let mode = self.active.mode.map(|m| serde_json::to_string(&m)).transpose()?;
+    fn persist(&self, config: &Active) -> Result<()> {
+        write_atomic(&self.paths.config, &config.text)?;
+        let mode = config.mode.map(|m| serde_json::to_string(&m)).transpose()?;
         self.store.set("mode", mode.as_deref())
     }
 
@@ -463,7 +538,7 @@ impl Agent {
                 format!("Active. Run `sluice confirm` within {s} seconds to keep it.")
             }
             None => {
-                self.persist()?;
+                self.persist(&self.active)?;
                 "Active and saved.".into()
             }
         }))
@@ -480,6 +555,11 @@ impl Agent {
         Ok(match request {
             Request::Status => {
                 let (unsent_alerts, alert_error) = self.store.unsent()?;
+                if self.active.mode() != Mode::Ask {
+                    self.questions.clear();
+                }
+                let rules = &self.active.config;
+                let questions = self.questions.open(now(), |q| rules.covers(&q.program, &q.place, &q.dest));
                 Response::Status(Status {
                     mode: self.active.mode(),
                     rules: self.active.config.rule.len(),
@@ -494,6 +574,7 @@ impl Agent {
                         .as_ref()
                         .map(|(_, t)| t.saturating_duration_since(Instant::now()).as_secs()),
                     problems: self.problems.clone(),
+                    questions,
                 })
             }
             Request::Incidents => Response::Incidents(self.store.incidents(100)?),
@@ -507,6 +588,7 @@ impl Agent {
                         .filter(|(s, _)| !self.active.config.covers(&s.program, &s.place, &s.dest))
                         .map(|(s, count)| Learned {
                             incident: suspect(&incidents, &s.dest).map(|i| i.id.clone()),
+                            refused: self.questions.refused(&s),
                             program: s.program,
                             place: s.place,
                             dest: s.dest,
@@ -534,6 +616,7 @@ impl Agent {
                 },
                 confirm_within,
             )?,
+            Request::Answer { id, allow } => self.answer(&id, allow)?,
             Request::MaliciousPackage(p) => {
                 self.on_package(&p)?;
                 Response::Done("Recorded.".into())
@@ -548,7 +631,7 @@ impl Agent {
                 if self.undo.is_none() {
                     return Ok(Response::Error("nothing is waiting to be confirmed".into()));
                 }
-                self.persist()?;
+                self.persist(&self.active)?;
                 self.undo = None;
                 Response::Done("Saved.".into())
             }
