@@ -1,5 +1,7 @@
 //! Every colour, size and shared piece of the interface. Screens use nothing else.
-use gpui::{App, Div, FontWeight, Hsla, SharedString, Stateful, Window, WindowAppearance, div, prelude::*, px, rgb};
+use gpui::{
+    App, BoxShadow, Div, FontWeight, Hsla, SharedString, Stateful, Window, WindowAppearance, black, div, point, prelude::*, px, rgb, white,
+};
 use gpui_component::{Icon, Sizable, Theme, ThemeMode};
 use gpui_kit_assets::IconName;
 
@@ -10,18 +12,26 @@ pub const SIDE: f32 = 216.;
 pub const READ: f32 = 720.;
 pub const SMALL: f32 = 12.;
 pub const TEXT: f32 = 13.;
-pub const LEAD: f32 = 15.;
-pub const TITLE: f32 = 22.;
-pub const ROUND: f32 = 8.;
+pub const LEAD: f32 = 14.;
+pub const TITLE: f32 = 20.;
+pub const ROUND: f32 = 10.;
+/// Room for the window buttons on a Mac.
+pub const TOP: f32 = if cfg!(target_os = "macos") { 48. } else { 16. };
 pub const MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "DejaVu Sans Mono" };
 
 #[derive(Clone, Copy)]
 pub struct Tokens {
     pub canvas: Hsla,
     pub panel: Hsla,
+    /// The sidebar. See-through where the window lets the desktop shine through.
+    pub side: Hsla,
+    /// The part of a switch that moves.
+    pub thumb: Hsla,
     pub ink: Hsla,
     pub mute: Hsla,
     pub line: Hsla,
+    /// Behind something selected, pressed or under the pointer.
+    pub fill: Hsla,
     pub accent: Hsla,
     pub on_accent: Hsla,
     pub soft: Hsla,
@@ -30,6 +40,8 @@ pub struct Tokens {
     pub warn_soft: Hsla,
     pub bad: Hsla,
     pub bad_soft: Hsla,
+    /// A button that does something drastic. White text is readable on it.
+    pub drastic: Hsla,
 }
 
 impl gpui::Global for Tokens {}
@@ -37,37 +49,46 @@ impl gpui::Global for Tokens {}
 impl Tokens {
     fn of(dark: bool) -> Self {
         let c = |v: u32| Hsla::from(rgb(v));
+        // Neutral greys, as the system uses. Colour is kept for what it means.
         if dark {
             Self {
-                canvas: c(0x0e1615),
-                panel: c(0x152120),
-                ink: c(0xe3ecea),
-                mute: c(0x95a8a3),
-                line: c(0x293937),
+                canvas: c(0x1e1e20),
+                panel: c(0x2a2a2d),
+                side: c(0x252527),
+                thumb: c(0x636367),
+                ink: c(0xf5f5f7),
+                mute: c(0xa8a8ae),
+                line: white().opacity(0.1),
+                fill: white().opacity(0.08),
                 accent: c(0x5cc4b8),
                 on_accent: c(0x06201d),
-                soft: c(0x173532),
+                soft: c(0x5cc4b8).opacity(0.16),
                 good: c(0x7fcf97),
                 warn: c(0xf0b45c),
-                warn_soft: c(0x35280f),
+                warn_soft: c(0xf0b45c).opacity(0.15),
                 bad: c(0xff8f84),
-                bad_soft: c(0x3d1d1a),
+                bad_soft: c(0xff8f84).opacity(0.15),
+                drastic: c(0xc9342a),
             }
         } else {
             Self {
-                canvas: c(0xf5f7f6),
+                canvas: c(0xf7f7f8),
                 panel: c(0xffffff),
-                ink: c(0x14211f),
-                mute: c(0x586863),
-                line: c(0xd5dedb),
+                side: c(0xececee),
+                thumb: c(0xffffff),
+                ink: c(0x1d1d1f),
+                mute: c(0x636368),
+                line: black().opacity(0.09),
+                fill: black().opacity(0.055),
                 accent: c(0x0b6e66),
                 on_accent: c(0xffffff),
-                soft: c(0xe0efec),
+                soft: c(0x0b6e66).opacity(0.1),
                 good: c(0x256b3c),
                 warn: c(0x8a5100),
-                warn_soft: c(0xfbeed9),
-                bad: c(0xad2b21),
-                bad_soft: c(0xfae3e0),
+                warn_soft: c(0xe08a00).opacity(0.14),
+                bad: c(0xb3261e),
+                bad_soft: c(0xd93025).opacity(0.1),
+                drastic: c(0xb3261e),
             }
         }
     }
@@ -79,23 +100,30 @@ impl Tokens {
     /// Also restyles the ready-made controls, so they match the rest.
     pub fn apply(appearance: WindowAppearance, window: Option<&mut Window>, cx: &mut App) {
         let dark = matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark);
-        let t = Self::of(dark);
+        let mut t = Self::of(dark);
+        let wishes = crate::system::wishes();
+        if !cfg!(test) {
+            cx.set_reduce_motion(wishes.still);
+        }
+        if !wishes.opaque && !cfg!(test) {
+            t.side = t.side.opacity(0.72);
+        }
         cx.set_global(t);
         Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, window, cx);
         Theme::update(cx, |theme| {
             theme.font_size = px(TEXT);
             theme.mono_font_size = px(SMALL);
-            theme.radius = px(ROUND - 2.);
+            theme.radius = px(ROUND - 3.);
             theme.shadow = false;
             let c = &mut theme.colors;
             (c.background, c.foreground, c.border, c.input) = (t.panel, t.ink, t.line, t.line);
-            (c.muted, c.muted_foreground, c.ring, c.caret) = (t.soft, t.mute, t.accent, t.accent);
+            (c.muted, c.muted_foreground, c.ring, c.caret) = (t.fill, t.mute, t.accent, t.accent);
             (c.primary, c.primary_hover, c.primary_active) = (t.accent, t.accent.opacity(0.9), t.accent.opacity(0.8));
             (c.button_primary, c.button_primary_hover, c.button_primary_active) = (t.accent, t.accent.opacity(0.9), t.accent.opacity(0.8));
             (c.primary_foreground, c.button_primary_foreground) = (t.on_accent, t.on_accent);
-            (c.danger, c.button_danger, c.danger_foreground, c.button_danger_foreground) = (t.bad, t.bad, t.panel, t.panel);
-            (c.button_danger_hover, c.button_danger_active) = (t.bad.opacity(0.9), t.bad.opacity(0.8));
-            (c.button, c.button_foreground, c.button_hover, c.button_active) = (t.panel, t.ink, t.soft, t.soft);
+            (c.danger, c.button_danger, c.danger_foreground, c.button_danger_foreground) = (t.drastic, t.drastic, white(), white());
+            (c.button_danger_hover, c.button_danger_active) = (t.drastic.opacity(0.9), t.drastic.opacity(0.8));
+            (c.button, c.button_foreground, c.button_hover, c.button_active) = (t.fill, t.ink, t.line, t.line);
             (c.popover, c.popover_foreground) = (t.panel, t.ink);
         });
     }
@@ -121,7 +149,8 @@ impl Tone {
 
     pub fn fill(self, t: Tokens) -> Hsla {
         match self {
-            Self::Plain | Self::Good => t.soft,
+            Self::Plain => t.fill,
+            Self::Good => t.soft,
             Self::Warn => t.warn_soft,
             Self::Bad => t.bad_soft,
         }
@@ -142,7 +171,7 @@ pub fn tag(label: impl Into<SharedString>, tone: Tone, t: Tokens) -> Div {
         .flex_none()
         .px_2()
         .py(px(2.))
-        .rounded(px(ROUND / 2.))
+        .rounded_full()
         .bg(tone.fill(t))
         .text_color(tone.ink(t))
         .text_size(px(SMALL))
@@ -174,7 +203,44 @@ pub fn icon(name: IconName, color: Hsla) -> Icon {
     Icon::new(name).small().text_color(color)
 }
 
-/// A bordered group of rows. Give each row `line()`, except the last.
+/// A dot and a word: enough to rank a long list without shouting.
+pub fn mark(label: impl Into<SharedString>, tone: Tone, t: Tokens) -> Div {
+    row()
+        .flex_none()
+        .gap(px(6.))
+        .child(div().size(px(7.)).rounded_full().bg(tone.ink(t)))
+        .child(
+            div()
+                .text_size(px(SMALL))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(tone.ink(t))
+                .child(label.into()),
+        )
+}
+
+/// Lifts something just off the page.
+pub fn lift() -> Vec<BoxShadow> {
+    let layer = |y: f32, blur: f32, strength: f32| BoxShadow {
+        color: black().opacity(strength),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(0.),
+        inset: false,
+    };
+    vec![layer(1., 2., 0.1), layer(2., 6., 0.07)]
+}
+
+/// Rows in a panel, with lines between them that start where the text does.
+pub fn rows<E: IntoElement>(items: impl IntoIterator<Item = E>, t: Tokens) -> Div {
+    panel(t).children(
+        items
+            .into_iter()
+            .enumerate()
+            .map(|(n, item)| col().when(n > 0, |c| c.child(div().h(px(1.)).ml_4().bg(t.line))).child(item)),
+    )
+}
+
+/// A bordered group. Use `rows` for a list.
 pub fn panel(t: Tokens) -> Div {
     col()
         .flex_none()
@@ -194,7 +260,7 @@ pub fn page_head(name: &'static str, about: impl Into<SharedString>, t: Tokens, 
         .gap_4()
         .px(px(PAD))
         .pt(px(PAD))
-        .pb_4()
+        .pb_5()
         .child(col().gap_1().min_w_0().child(title(name)).child(quiet(about, t)))
         .child(row().flex_none().gap_2().child(actions))
 }
@@ -215,10 +281,10 @@ pub fn empty(name: IconName, head: impl Into<SharedString>, text: impl Into<Shar
         .pb(px(PAD * 2.))
         .child(
             div()
-                .p_3()
+                .p_4()
                 .rounded_full()
-                .bg(t.soft)
-                .child(Icon::new(name).large().text_color(t.accent)),
+                .bg(t.fill)
+                .child(Icon::new(name).large().text_color(t.mute)),
         )
         .child(heading(head))
         .child(quiet(text, t).max_w(px(420.)).text_center())
@@ -229,11 +295,12 @@ pub fn banner(name: IconName, tone: Tone, text: impl Into<SharedString>, t: Toke
     row()
         .flex_none()
         .gap_3()
-        .px(px(PAD))
+        .mx(px(PAD))
+        .mt_3()
+        .px_4()
         .py_2()
+        .rounded(px(ROUND))
         .bg(tone.fill(t))
-        .border_b_1()
-        .border_color(t.line)
         .child(icon(name, if tone == Tone::Plain { t.accent } else { tone.ink(t) }))
         .child(div().flex_1().min_w_0().child(text.into()))
 }

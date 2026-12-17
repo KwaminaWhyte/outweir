@@ -11,7 +11,7 @@ use sluice_model::Mode;
 use super::mode_name;
 use crate::{
     app::{Sluice, popup},
-    kit::{READ, ROUND, SMALL, Tokens, Tone, code, col, heading, page_body, page_head, panel, quiet, row, tag},
+    kit::{READ, ROUND, SMALL, Tokens, Tone, code, col, heading, page_body, page_head, quiet, row, rows, tag},
 };
 
 /// Lets one account use Sluice as root, and nothing else.
@@ -19,53 +19,55 @@ const SUDO: &str = "echo \"$USER ALL=(root) NOPASSWD: /usr/bin/sluice rpc\" | su
 
 impl Sluice {
     fn machine_list(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
-        panel(t).children(self.machines.iter().enumerate().map(|(n, m)| {
-            let state = match (&m.lost, &m.data) {
-                (Some(_), _) => tag("Can't reach it", Tone::Bad, t),
-                (None, None) => tag("Connecting", Tone::Plain, t),
-                (None, Some(d)) => tag(
-                    mode_name(d.status.mode),
-                    if d.status.mode == Mode::Learn { Tone::Warn } else { Tone::Good },
-                    t,
-                ),
-            };
-            let under = m.lost.clone().unwrap_or_else(|| match &m.target {
-                Target::Ssh(host) => format!("{host}, over SSH"),
-                Target::Local(path) => path.display().to_string(),
-            });
-            row()
-                .id(("machine", n))
-                .role(gpui::Role::Button)
-                .aria_label(m.name.clone())
-                .tab_index(0)
-                .gap_3()
-                .px_4()
-                .py_3()
-                .cursor_pointer()
-                .when(n > 0, |r| r.border_t_1().border_color(t.line))
-                .hover(|h| h.bg(t.soft))
-                .child(
-                    col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(m.name.clone()))
-                        .child(quiet(under, t).text_size(px(SMALL)).truncate()),
-                )
-                .child(state)
-                .when(matches!(m.target, Target::Ssh(_)), |r| {
-                    r.child(
-                        Button::new(("forget", n))
-                            .ghost()
-                            .small()
-                            .label("Remove")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.forget(n, cx);
-                            })),
+        rows(
+            self.machines.iter().enumerate().map(|(n, m)| {
+                let state = match (&m.lost, &m.data) {
+                    (Some(_), _) => tag("Can't reach it", Tone::Bad, t),
+                    (None, None) => tag("Connecting", Tone::Plain, t),
+                    (None, Some(d)) => tag(
+                        mode_name(d.status.mode),
+                        if d.status.mode == Mode::Learn { Tone::Warn } else { Tone::Good },
+                        t,
+                    ),
+                };
+                let under = m.lost.clone().unwrap_or_else(|| match &m.target {
+                    Target::Ssh(host) => format!("{host}, over SSH"),
+                    Target::Local(path) => path.display().to_string(),
+                });
+                row()
+                    .id(("machine", n))
+                    .role(gpui::Role::Button)
+                    .aria_label(m.name.clone())
+                    .tab_index(0)
+                    .gap_3()
+                    .px_4()
+                    .py_3()
+                    .hover(|h| h.bg(t.fill.opacity(0.4)))
+                    .active(|h| h.bg(t.fill))
+                    .child(
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().font_weight(FontWeight::SEMIBOLD).child(m.name.clone()))
+                            .child(quiet(under, t).text_size(px(SMALL)).truncate()),
                     )
-                })
-                .on_click(cx.listener(move |this, _, _, cx| this.choose_machine(n, cx)))
-        }))
+                    .child(state)
+                    .when(matches!(m.target, Target::Ssh(_)), |r| {
+                        r.child(
+                            Button::new(("forget", n))
+                                .ghost()
+                                .small()
+                                .label("Remove")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.forget(n, cx);
+                                })),
+                        )
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose_machine(n, cx)))
+            }),
+            t,
+        )
     }
 
     pub fn machines_page(&self, t: Tokens, cx: &mut Context<Self>) -> Div {

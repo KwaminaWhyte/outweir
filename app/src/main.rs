@@ -4,14 +4,19 @@ mod assets;
 mod kit;
 mod link;
 mod machines;
+mod motion;
 mod pages;
+mod system;
 #[cfg(test)]
 mod tests;
 #[cfg(target_os = "macos")]
 mod tray;
 
 use app::Sluice;
-use gpui::{App, AppContext, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, px, size};
+use gpui::{
+    App, AppContext, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, actions,
+    point, px, size,
+};
 use gpui_component::Root;
 use kit::Tokens;
 
@@ -46,13 +51,23 @@ fn main() {
                 appears_transparent: cfg!(target_os = "macos"),
                 traffic_light_position: Some(point(px(16.), px(16.))),
             }),
+            window_background: if system::wishes().opaque {
+                WindowBackgroundAppearance::Opaque
+            } else {
+                WindowBackgroundAppearance::Blurred
+            },
             ..Default::default()
         };
         let opened = cx.open_window(options, |window, cx| {
             window
                 .observe_window_appearance(|window, cx| Tokens::apply(window.appearance(), Some(window), cx))
                 .detach();
-            let view = cx.new(|cx| Sluice::new(machines::load(), link::start, window, cx));
+            let view = cx.new(|cx| {
+                // Settings can change while the app is in the background.
+                cx.observe_window_activation(window, |_, window, cx| Tokens::apply(window.appearance(), Some(window), cx))
+                    .detach();
+                Sluice::new(machines::load(), link::start, window, cx)
+            });
             let target = view.downgrade();
             cx.on_system_notification_response(move |response, cx| {
                 cx.activate(true);

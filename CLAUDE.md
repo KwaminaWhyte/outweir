@@ -9,6 +9,7 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - `unsafe` only in sensor crates. No `unwrap`, `expect` or `panic!` outside tests.
 - Never log or store secret values. Never claim data loss is "confirmed" without evidence.
 - UI: tokens only, all states designed, render a screenshot and look at it before calling it done.
+- UI should feel like macOS itself: neutral greys, colour only for meaning, hairlines, few boxes. All movement comes from `app/src/motion.rs`, stays under 300 ms, shows what changed, and stops when the system asks for reduced motion.
 
 ## Verify
 - `./dev.sh sh tests/run.sh`: format, lint, unit tests, then the attack tests with and without BPF LSM. Docker must be running.

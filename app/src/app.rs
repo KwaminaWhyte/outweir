@@ -35,6 +35,18 @@ pub enum Page {
     Machines,
 }
 
+impl Page {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Overview => "Overview",
+            Self::Incidents => "Incidents",
+            Self::Review => "Review",
+            Self::Rules => "Rules",
+            Self::Machines => "Machines",
+        }
+    }
+}
+
 pub struct Machine {
     pub target: Target,
     pub name: String,
@@ -92,6 +104,8 @@ pub struct Sluice {
     pub page: Page,
     /// The incident being read.
     pub picked: Option<String>,
+    /// The mode under the pointer, so its meaning can be read before choosing it.
+    pub pointed: Option<Mode>,
     /// Rows ticked on the Review page.
     pub chosen: HashSet<Row>,
     pub host: Entity<InputState>,
@@ -156,6 +170,7 @@ impl Sluice {
             current: 0,
             page: Page::Overview,
             picked: None,
+            pointed: None,
             chosen: HashSet::new(),
             host,
             host_error: None,

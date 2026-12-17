@@ -1,4 +1,4 @@
-use gpui::{ClipboardItem, Context, Div, FontWeight, div, prelude::*, px};
+use gpui::{ClipboardItem, Context, Div, FontWeight, SharedString, div, prelude::*, px};
 use gpui_component::{
     Disableable,
     button::{Button, ButtonVariants},
@@ -8,16 +8,17 @@ use sluice_model::{Exposure, Incident, Mode, Severity};
 
 use crate::{
     app::{Sluice, is_open, now},
-    kit::{LEAD, PAD, READ, SMALL, TITLE, Tokens, Tone, ago, bytes, code, col, count, empty, heading, icon, panel, quiet, row, tag},
+    kit::{PAD, READ, ROUND, SMALL, TITLE, Tokens, Tone, ago, bytes, code, col, count, empty, heading, icon, mark, quiet, row, rows, tag},
+    motion::enter,
 };
 
 pub fn level(i: &Incident, t: Tokens) -> Div {
     if i.resolved {
-        tag("Dealt with", Tone::Plain, t)
+        mark("Dealt with", Tone::Plain, t)
     } else if i.severity == Severity::Critical {
-        tag("Critical", Tone::Bad, t)
+        mark("Critical", Tone::Bad, t)
     } else {
-        tag("Warning", Tone::Warn, t)
+        mark("Warning", Tone::Warn, t)
     }
 }
 
@@ -50,13 +51,7 @@ fn section(name: &'static str, body: impl IntoElement) -> Div {
 }
 
 fn lines(items: &[String], t: Tokens) -> Div {
-    panel(t).children(items.iter().enumerate().map(|(n, text)| {
-        div()
-            .px_4()
-            .py_3()
-            .when(n > 0, |r| r.border_t_1().border_color(t.line))
-            .child(code(text.clone()))
-    }))
+    rows(items.iter().map(|text| div().px_4().py(px(10.)).child(code(text.clone()))), t)
 }
 
 impl Sluice {
@@ -73,13 +68,15 @@ impl Sluice {
         let (id, resolved) = (i.id.clone(), i.resolved);
         let busy = self.machine().is_none_or(|m| m.busy || m.lost.is_some());
         col()
-            .id("incident")
+            .id(SharedString::from(format!("story {}", i.id)))
             .flex_1()
             .min_w_0()
             .h_full()
             .overflow_y_scroll()
             .p(px(PAD))
-            .child(
+            .child(enter(
+                SharedString::from(i.id.clone()),
+                6.,
                 col()
                     .max_w(px(READ))
                     .gap_6()
@@ -94,12 +91,12 @@ impl Sluice {
                             )
                             .child(
                                 div()
-                                    .text_size(px(TITLE - 2.))
+                                    .text_size(px(TITLE))
                                     .line_height(px(TITLE * 1.25))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(i.title.clone()),
                             )
-                            .when(!text.is_empty(), |c| c.child(quiet(text, t).text_size(px(LEAD - 1.))))
+                            .when(!text.is_empty(), |c| c.child(quiet(text, t)))
                             .when(i.incomplete, |c| {
                                 c.child(quiet("Some events are missing, so this may not be the full picture.", t))
                             }),
@@ -128,27 +125,28 @@ impl Sluice {
                     .when(!i.files.is_empty(), |c| {
                         c.child(section(
                             "What was read",
-                            panel(t).children(i.files.iter().enumerate().map(|(n, f)| {
-                                row()
-                                    .items_start()
-                                    .justify_between()
-                                    .gap_4()
-                                    .px_4()
-                                    .py_3()
-                                    .when(n > 0, |r| r.border_t_1().border_color(t.line))
-                                    .child(
-                                        col()
-                                            .min_w_0()
-                                            .gap_1()
-                                            .child(code(f.path.clone()))
-                                            .when(!f.keys.is_empty(), |c| c.child(quiet(f.keys.join(", "), t).text_size(px(SMALL)))),
-                                    )
-                                    .child(if f.decoy {
-                                        tag("Decoy", Tone::Plain, t)
-                                    } else {
-                                        tag(i.result(), tone, t)
-                                    })
-                            })),
+                            rows(
+                                i.files.iter().map(|f| {
+                                    row()
+                                        .justify_between()
+                                        .gap_4()
+                                        .px_4()
+                                        .py_3()
+                                        .child(
+                                            col()
+                                                .min_w_0()
+                                                .gap_1()
+                                                .child(code(f.path.clone()))
+                                                .when(!f.keys.is_empty(), |c| c.child(quiet(f.keys.join(", "), t).text_size(px(SMALL)))),
+                                        )
+                                        .child(if f.decoy {
+                                            tag("Decoy", Tone::Plain, t)
+                                        } else {
+                                            tag(i.result(), tone, t)
+                                        })
+                                }),
+                                t,
+                            ),
                         ))
                     })
                     .when(!i.advice.is_empty(), |c| {
@@ -178,7 +176,7 @@ impl Sluice {
                     })
                     .when(!packages.is_empty(), |c| c.child(section("Packages that ran", lines(&packages, t))))
                     .when(!i.places.is_empty(), |c| c.child(section("Where they ran", lines(&i.places, t)))),
-            )
+            ))
     }
 
     pub fn incidents_page(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
@@ -202,23 +200,27 @@ impl Sluice {
                     .flex_none()
                     .h_full()
                     .overflow_y_scroll()
+                    .p_2()
+                    .pt(px(PAD - 8.))
+                    .gap(px(2.))
                     .border_r_1()
                     .border_color(t.line)
                     .children(list.iter().enumerate().map(|(n, i)| {
                         let (on, id) = (i.id == open.id, i.id.clone());
-                        col()
+                        let line = col()
                             .id(("incident", n))
                             .role(gpui::Role::Button)
                             .aria_label(i.title.clone())
                             .tab_index(0)
                             .flex_none()
-                            .gap_2()
-                            .p_4()
-                            .border_b_1()
-                            .border_color(t.line)
-                            .cursor_pointer()
-                            .when(on, |c| c.bg(t.soft))
-                            .when(!on, |c| c.hover(|h| h.bg(t.soft.opacity(0.5))))
+                            .gap_1()
+                            .px_3()
+                            .py(px(10.))
+                            .rounded(px(ROUND - 2.))
+                            .aria_selected(on)
+                            .focus_visible(|s| s.border_1().border_color(t.accent))
+                            .when(on, |c| c.bg(t.fill))
+                            .when(!on, |c| c.hover(|h| h.bg(t.fill.opacity(0.4))))
                             .child(
                                 row()
                                     .justify_between()
@@ -226,7 +228,8 @@ impl Sluice {
                                     .child(quiet(ago(now(), i.updated), t).text_size(px(SMALL))),
                             )
                             .child(div().when(i.resolved, |d| d.text_color(t.mute)).child(i.title.clone()))
-                            .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)))
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)));
+                        enter(SharedString::from(format!("row {}", i.id)), -6., div().flex_none().child(line))
                     })),
             )
             .child(self.incident_detail(open, t, cx))

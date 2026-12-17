@@ -1,4 +1,4 @@
-use gpui::{Context, FontWeight, div, prelude::*, px};
+use gpui::{Context, FontWeight, SharedString, div, prelude::*, px, relative};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_kit_assets::IconName;
 use sluice_model::Mode;
@@ -6,8 +6,9 @@ use sluice_model::Mode;
 use super::{incidents::level, mode_name};
 use crate::{
     app::{Page, Sluice, is_open, now},
-    kit::{LEAD, PAD, ROUND, ROW, SMALL, TITLE, Tokens, Tone, ago, col, count, heading, icon, page_body, panel, quiet, row},
+    kit::{PAD, ROUND, ROW, SMALL, TITLE, Tokens, Tone, ago, col, count, heading, icon, lift, page_body, panel, quiet, row, rows},
     link::Snapshot,
+    motion::{enter, glide},
 };
 
 /// The one sentence someone opens the app for.
@@ -52,48 +53,81 @@ fn verdict(d: &Snapshot) -> (IconName, Tone, String, &'static str) {
 }
 
 const MODES: [(Mode, &str); 4] = [
-    (Mode::Learn, "Records everything, blocks nothing"),
-    (Mode::Guard, "Blocks unknown destinations after a secret is read"),
-    (Mode::Enforce, "Blocks everything without a rule"),
-    (Mode::Isolate, "Cuts everything except rules and SSH"),
+    (Mode::Learn, "Learn records everything and blocks nothing."),
+    (Mode::Guard, "Guard blocks unknown destinations once a program has read a secret."),
+    (Mode::Enforce, "Enforce blocks everything without a rule."),
+    (Mode::Isolate, "Isolate cuts everything except your rules and SSH, at once."),
 ];
 
 impl Sluice {
+    /// The mode, as one switch. The sentence below follows the pointer, so each choice can be read first.
     fn modes(&self, d: &Snapshot, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.machine().is_none_or(|m| m.busy || m.lost.is_some());
-        row().items_stretch().gap_3().children(MODES.map(|(mode, about)| {
+        let now = MODES.iter().position(|(m, _)| *m == d.status.mode).unwrap_or(0);
+        let shown = self.pointed.unwrap_or(d.status.mode);
+        let about = MODES.iter().find(|(m, _)| *m == shown).map_or("", |(_, a)| a);
+        let share = 1. / MODES.len() as f32;
+        let thumb = div()
+            .absolute()
+            .top_0()
+            .h_full()
+            .w(relative(share))
+            .rounded(px(ROUND - 3.))
+            .bg(t.thumb)
+            .shadow(lift());
+        let parts = MODES.map(|(mode, about)| {
             let on = d.status.mode == mode;
             let label = if mode == Mode::Isolate && !on { "Isolate" } else { mode_name(mode) };
-            col()
+            div()
                 .id(label)
                 .role(gpui::Role::RadioButton)
                 .aria_label(format!("{label}. {about}"))
                 .aria_selected(on)
                 .tab_index(0)
+                .relative()
                 .flex_1()
-                .min_w_0()
-                .gap_1()
-                .p_3()
-                .bg(if on { t.soft } else { t.panel })
-                .border_1()
-                .border_color(if on { t.accent } else { t.line })
-                .rounded(px(ROUND))
-                .child(
-                    row()
-                        .justify_between()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(if on { t.accent } else { t.ink })
-                        .child(label)
-                        .when(on, |r| r.child(icon(IconName::Check, t.accent))),
-                )
-                .child(quiet(about, t).text_size(px(SMALL)))
-                .when(busy, |s| s.opacity(0.6))
+                .h(px(30.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(ROUND - 3.))
+                .font_weight(if on { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                .text_color(match (on, mode) {
+                    (true, Mode::Isolate) => t.bad,
+                    (true, _) => t.ink,
+                    _ => t.mute,
+                })
+                .focus_visible(|s| s.border_1().border_color(t.accent))
+                .child(label)
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over {
+                        this.pointed = Some(mode);
+                    } else if this.pointed == Some(mode) {
+                        this.pointed = None;
+                    }
+                    cx.notify();
+                }))
                 .when(!on && !busy, |s| {
-                    s.cursor_pointer()
-                        .hover(|h| h.border_color(t.accent))
+                    s.hover(|h| h.text_color(t.ink))
                         .on_click(cx.listener(move |this, _, window, cx| this.set_mode(mode, window, cx)))
                 })
-        }))
+        });
+        col()
+            .gap_2()
+            .child(
+                div()
+                    .p(px(2.))
+                    .rounded(px(ROUND - 1.))
+                    .bg(t.fill)
+                    .when(busy, |s| s.opacity(0.6))
+                    .child(
+                        row()
+                            .relative()
+                            .child(glide("mode", now as f32, thumb, move |d, at| d.left(relative(at * share))))
+                            .children(parts),
+                    ),
+            )
+            .child(enter(("about", shown as usize), 0., quiet(about, t).px_1().text_size(px(SMALL))))
     }
 
     pub fn overview_page(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
@@ -114,13 +148,11 @@ impl Sluice {
             (s.rules, if s.rules == 1 { "rule" } else { "rules" }, Some(Page::Rules)),
             (d.learned.len(), "destinations without a rule", Some(Page::Review)),
         ];
-        let last = d.incidents.len().min(4).saturating_sub(1);
         page_body("overview")
             .child(
                 row()
-                    .items_start()
                     .gap_4()
-                    .pt(px(PAD + 8.))
+                    .pt(px(PAD + 4.))
                     .child(
                         div()
                             .p_3()
@@ -161,15 +193,15 @@ impl Sluice {
                             .when(n > 0, |c| c.border_l_1().border_color(t.line))
                             .child(
                                 div()
-                                    .text_size(px(LEAD + 3.))
+                                    .text_size(px(TITLE))
                                     .line_height(px(TITLE * 1.2))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(value.to_string()),
                             )
                             .child(quiet(label, t).text_size(px(SMALL)))
                             .when_some(page, |c, page| {
-                                c.cursor_pointer()
-                                    .hover(|h| h.bg(t.soft))
+                                c.hover(|h| h.bg(t.fill.opacity(0.4)))
+                                    .active(|h| h.bg(t.fill))
                                     .on_click(cx.listener(move |this, _, _, cx| this.go(page, cx)))
                             })
                     })),
@@ -182,16 +214,17 @@ impl Sluice {
                         s.alert_error.as_deref().unwrap_or("")
                     )
                 });
-                p.child(col().gap_3().child(heading("Problems")).child(panel(t).children(
-                    s.problems.iter().cloned().chain(alerts).enumerate().map(|(n, text)| {
+                p.child(col().gap_3().child(heading("Problems")).child(rows(
+                    s.problems.iter().cloned().chain(alerts).map(|text| {
                         row()
                             .items_start()
                             .gap_3()
-                            .p_3()
-                            .when(n > 0, |r| r.border_t_1().border_color(t.line))
+                            .px_4()
+                            .py_3()
                             .child(div().pt(px(2.)).child(icon(IconName::TriangleAlert, t.warn)))
                             .child(div().flex_1().min_w_0().child(text))
                     }),
+                    t,
                 )))
             })
             .child(
@@ -202,21 +235,24 @@ impl Sluice {
                         c.child(quiet("None. If something tries to send your secrets out, it appears here.", t))
                     })
                     .when(!d.incidents.is_empty(), |c| {
-                        c.child(panel(t).children(d.incidents.iter().take(4).enumerate().map(|(n, i)| {
-                            let id = i.id.clone();
-                            row()
-                                .id(("latest", n))
-                                .h(px(ROW + 4.))
-                                .px_4()
-                                .gap_3()
-                                .cursor_pointer()
-                                .when(n < last, |r| r.border_b_1().border_color(t.line))
-                                .hover(|h| h.bg(t.soft))
-                                .child(div().w(px(80.)).flex_none().flex().child(level(i, t)))
-                                .child(div().flex_1().min_w_0().truncate().child(i.title.clone()))
-                                .child(quiet(ago(now(), i.updated), t).flex_none().text_size(px(SMALL)))
-                                .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)))
-                        })))
+                        c.child(rows(
+                            d.incidents.iter().take(4).enumerate().map(|(n, i)| {
+                                let id = i.id.clone();
+                                let line = row()
+                                    .id(("latest", n))
+                                    .h(px(ROW))
+                                    .px_4()
+                                    .gap_3()
+                                    .hover(|h| h.bg(t.fill.opacity(0.4)))
+                                    .active(|h| h.bg(t.fill))
+                                    .child(div().w(px(80.)).flex_none().flex().child(level(i, t)))
+                                    .child(div().flex_1().min_w_0().truncate().child(i.title.clone()))
+                                    .child(quiet(ago(now(), i.updated), t).flex_none().text_size(px(SMALL)))
+                                    .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)));
+                                enter(SharedString::from(i.id.clone()), -6., div().child(line))
+                            }),
+                            t,
+                        ))
                     }),
             )
     }

@@ -88,6 +88,8 @@ impl Stage {
         let mut cx = HeadlessAppContext::with_platform(Arc::new(text), Arc::new(Assets), gpui_platform::current_headless_renderer);
         cx.update(|cx| {
             gpui_component::init(cx);
+            // Pictures show where things end up.
+            cx.set_reduce_motion(true);
             crate::shortcuts(cx);
             Tokens::apply(if dark { WindowAppearance::Dark } else { WindowAppearance::Light }, None, cx);
         });

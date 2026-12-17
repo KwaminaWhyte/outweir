@@ -105,7 +105,8 @@ impl Sluice {
                         )
                         .min_h(px(ROW))
                         .py_2()
-                        .when(n + 1 < d.learned.len(), |r| r.border_b_1().border_color(t.line))
+                        .when(n > 0, |r| r.border_t_1().border_color(t.line))
+                        .hover(|h| h.bg(t.fill.opacity(0.4)))
                         .when(on, |r| r.bg(t.soft))
                     })),
             ),
