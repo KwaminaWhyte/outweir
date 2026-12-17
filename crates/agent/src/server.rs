@@ -24,10 +24,10 @@ pub enum Call {
 }
 
 /// Watches the urgent queues, so the main loop reacts in microseconds without spinning.
-pub fn wake_on_events(fds: [OwnedFd; 2], calls: Sender<Call>) {
+pub fn wake_on_events(fds: Vec<OwnedFd>, calls: Sender<Call>) {
     std::thread::spawn(move || {
         loop {
-            let mut watched = [PollFd::new(&fds[0], PollFlags::IN), PollFd::new(&fds[1], PollFlags::IN)];
+            let mut watched: Vec<PollFd> = fds.iter().map(|f| PollFd::new(f, PollFlags::IN)).collect();
             if poll(&mut watched, None).is_err() {
                 continue;
             }
@@ -66,8 +66,9 @@ fn answer(mut stream: UnixStream, calls: &Sender<Call>) -> Result<()> {
     } else {
         Response::Error("only root can control Sluice".into())
     };
-    serde_json::to_writer(&mut stream, &reply)?;
-    stream.write_all(b"\n")?;
+    let mut line = serde_json::to_vec(&reply)?;
+    line.push(b'\n');
+    stream.write_all(&line)?;
     Ok(())
 }
 

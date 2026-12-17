@@ -1,11 +1,11 @@
 # Roadmap
 
-**About 28% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
+**About 31% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
 
 | Milestone | Share of v1 | Done |
 |---|---|---|
 | M0 Prove the risky parts | 10% | 50% |
-| M1 Linux agent | 25% | 75% |
+| M1 Linux agent | 25% | 86% |
 | M2 Desktop app | 20% | 0% |
 | M3 macOS protection | 15% | 0% |
 | M4 Windows protection | 15% | 0% |
@@ -33,10 +33,13 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Warn when a program sends far more than usual
 - [x] Follow secrets through pipes and local sockets within one session or service
 - [ ] Follow secrets through shared memory, and through loopback connections
-- [ ] Rules for containers
+- [x] Rules for Docker and Podman containers, by name
+- [ ] Show which container a program ran in, and suggest container rules
+- [ ] Rules for Kubernetes pods
 - [ ] Attack tests pass on x86 and older kernels
 - [ ] Simulator, for building the app without a Linux machine
-- [ ] deb and rpm packages
+- [x] deb and rpm packages
+- [ ] Signed package repositories
 
 ## M2 Desktop app
 - [ ] GPUI app and tray icon on macOS

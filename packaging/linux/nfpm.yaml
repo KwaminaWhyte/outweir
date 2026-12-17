@@ -1,0 +1,30 @@
+# Read by packaging/linux/build.sh.
+name: sluice
+arch: ${ARCH}
+version: ${VERSION}
+maintainer: Sluice contributors <noreply@github.com>
+homepage: https://github.com/KwaminaWhyte/sluice
+description: |
+  Stops programs sending data to places you haven't approved.
+  Watches which programs read secrets, blocks or reports what they send, and
+  shows what was probably exposed.
+license: Apache-2.0 AND GPL-2.0-only
+section: admin
+contents:
+  - { src: target-linux/sluiced, dst: /usr/bin/sluiced, file_info: { mode: 0755 } }
+  - { src: target-linux/sluice, dst: /usr/bin/sluice, file_info: { mode: 0755 } }
+  - { src: packaging/sluiced.service, dst: /usr/lib/systemd/system/sluiced.service }
+  - { src: packaging/sluice-packages.service, dst: /usr/lib/systemd/system/sluice-packages.service }
+  - { src: packaging/sluice-packages.timer, dst: /usr/lib/systemd/system/sluice-packages.timer }
+  # Kept when the package is upgraded.
+  - { src: packaging/sluice.toml, dst: /etc/sluice/sluice.toml, type: config|noreplace, file_info: { mode: 0600 } }
+  - { src: LICENSE, dst: /usr/share/doc/sluice/LICENSE }
+  - { src: crates/sensor-linux/bpf/LICENSE, dst: /usr/share/doc/sluice/LICENSE.bpf }
+scripts:
+  postinstall: packaging/linux/after-install.sh
+  preremove: packaging/linux/before-remove.sh
+  postremove: packaging/linux/after-remove.sh
+overrides:
+  # The oldest systems whose C library matches the one the programs are built with.
+  deb: { depends: ["libc6 (>= 2.36)", systemd] }
+  rpm: { depends: ["glibc >= 2.36", systemd] }

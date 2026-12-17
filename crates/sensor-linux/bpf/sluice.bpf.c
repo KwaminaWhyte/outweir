@@ -57,8 +57,10 @@ struct pid { struct upid numbers[1]; } CORE;
 struct signal_struct { struct pid *pids[4]; } CORE;
 struct task_struct { int pid; int tgid; struct mm_struct *mm; struct task_struct *real_parent; struct signal_struct *signal; } CORE;
 struct linux_binprm { const char *filename; } CORE;
-struct sock_common { unsigned short skc_family; } CORE;
-struct sock { struct sock_common __sk_common; } CORE;
+struct in6_addr { __u8 bytes[16]; };
+struct sock_common { unsigned short skc_family; __u32 skc_daddr; __u16 skc_dport; struct in6_addr skc_v6_daddr; } CORE;
+struct sock { struct sock_common __sk_common; __u16 sk_protocol; } CORE;
+struct msghdr { void *msg_name; } CORE;
 struct unix_sock { struct sock *peer; } CORE;
 struct socket { struct sock *sk; } CORE;
 
@@ -152,6 +154,7 @@ struct {
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 20); } URGENT SEC(".maps");
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 22); } ROUTINE SEC(".maps");
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 21); } DNS SEC(".maps");
+struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 16); } STARTED SEC(".maps");
 
 static __always_inline struct settings *settings(void)
 {
@@ -374,6 +377,11 @@ static __always_inline void count_upload(struct __sk_buff *skb, __u64 cookie)
         __sync_fetch_and_add(&u->bytes, skb->len);
 }
 
+static __always_inline int must_approve(struct settings *s, __u64 taint)
+{
+    return s->mode >= ENFORCE || (s->mode == GUARD && taint);
+}
+
 // Returns 1 to allow, 0 to deny with EPERM.
 static __always_inline int decide(struct bpf_sock_addr *ctx, struct dest *d, __u8 kind)
 {
@@ -385,14 +393,26 @@ static __always_inline int decide(struct bpf_sock_addr *ctx, struct dest *d, __u
     __u32 pid = tgid();
     __u64 taint = taint_now(pid), cookie = bpf_get_socket_cookie(ctx);
     struct outbound o = { .approved = is_agent(pid) || approved(s, d) };
-    int deny = !o.approved && (s->mode >= ENFORCE || (s->mode == GUARD && taint));
+    int deny = !o.approved && must_approve(s, taint);
+    // Connecting a UDP socket sends nothing. Programs do it to find out which address they could
+    // reach, and refusing would make them pick a worse one. `refuse_udp` judges what is sent.
+    int quiet = kind == CONNECT && d->proto == IPPROTO_UDP;
+    __u8 one = 1;
+    if (quiet && deny) {
+        bpf_map_update_elem(&OUTBOUND, &cookie, &o, BPF_ANY);
+        bpf_map_update_elem(&BLOCKED, &cookie, &one, BPF_ANY);
+        return 1;
+    }
+    // Never for TCP: it would let data that a block is holding back leave.
+    if (quiet)
+        bpf_map_delete_elem(&BLOCKED, &cookie);
     if (!deny) {
         bpf_map_update_elem(&OUTBOUND, &cookie, &o, BPF_ANY);
         track_upload(cookie, d, pid, o.approved);
     }
     if (!deny && d->port == DNS_PORT)
         bpf_map_update_elem(&DNS_SOCKETS, &cookie, &pid, BPF_ANY);
-    if (!o.approved || taint)
+    if (!quiet && (!o.approved || taint))
         emit(kind, deny, o.approved, taint, 0, 0, d);
     return !deny;
 }
@@ -423,19 +443,17 @@ SEC("cgroup/sendmsg6") int on_sendmsg6(struct bpf_sock_addr *ctx) { return v6(ct
 static __always_inline int refuse_socket(__u8 kind)
 {
     struct settings *s = settings();
-    if (!s || s->mode == LEARN)
+    if (!s)
         return 0;
     __u64 taint = taint_now(tgid());
-    if (!taint) {
-        struct file_id exe = {};
-        if (s->mode == GUARD)
-            return 0;
-        exe_id(&exe);
-        if (bpf_map_lookup_elem(&PACKET_OK, &exe))
-            return 0;
-    }
-    emit(kind, 1, 0, taint, 0, 0, 0);
-    return 1;
+    struct file_id exe = {};
+    exe_id(&exe);
+    if (!taint && bpf_map_lookup_elem(&PACKET_OK, &exe))
+        return 0;
+    // Recorded even when allowed, so the owner knows before switching to Enforce.
+    int deny = must_approve(s, taint);
+    emit(kind, deny, 0, taint, 0, 0, 0);
+    return deny;
 }
 
 SEC("cgroup/sock_create") int on_sock_create(struct bpf_sock *sk)
@@ -458,16 +476,54 @@ SEC("fentry/security_socket_create") int BPF_PROG(on_packet_kill, int family, in
     return 0;
 }
 
-// Covers a connection opened before the secret was read, or inherited from a parent.
-// Returns 1 when this send must not happen.
-static __always_inline int refuse_send(struct socket *sock, int size)
+// Judges a send on a connected UDP socket. Other datagrams name their destination, so `decide` sees them.
+static __always_inline int refuse_udp(struct settings *s, struct sock *sk, struct msghdr *msg, __u32 pid, __u64 taint)
 {
-    __u64 taint = taint_now(tgid());
+    struct dest d = { .port = bpf_ntohs(sk->__sk_common.skc_dport), .proto = IPPROTO_UDP };
+    if (!d.port || BPF_CORE_READ(msg, msg_name))
+        return 0;
+    __u64 cookie = bpf_get_socket_cookie(sk);
+    struct outbound *o = bpf_map_lookup_elem(&OUTBOUND, &cookie);
+    if (o && o->approved && !taint)
+        return 0;
+    if (sk->__sk_common.skc_family == AF_INET) {
+        __u32 ip = sk->__sk_common.skc_daddr;
+        d.addr[10] = d.addr[11] = 0xff;
+        __builtin_memcpy(&d.addr[12], &ip, 4);
+    } else {
+        BPF_CORE_READ_INTO(&d.addr, sk, __sk_common.skc_v6_daddr);
+    }
+    // Asked again, because the rules may have changed since it connected.
+    int ok = (o && o->approved) || is_agent(pid) || approved(s, &d);
+    int deny = !ok && must_approve(s, taint);
+    if (deny) {
+        __u8 one = 1;
+        bpf_map_update_elem(&BLOCKED, &cookie, &one, BPF_ANY);
+    } else if (ok && o && !o->approved) {
+        o->approved = 1;
+        bpf_map_delete_elem(&BLOCKED, &cookie);
+    }
+    if (!ok || taint)
+        emit(DATAGRAM, deny, ok, taint, 0, 0, &d);
+    return deny;
+}
+
+// Also covers a connection opened before the secret was read, or inherited from a parent.
+// Returns 1 when this send must not happen.
+static __always_inline int refuse_send(struct socket *sock, struct msghdr *msg, int size)
+{
+    __u32 pid = tgid();
+    __u64 taint = taint_now(pid);
     struct settings *s = settings();
     struct sock *sk = sock->sk;
-    if (!taint || !s || size <= 0 || !sk)
+    if (!s || size < 0 || !sk)
         return 0;
-    if (sk->__sk_common.skc_family == AF_UNIX) {
+    __u16 family = sk->__sk_common.skc_family;
+    if ((family == AF_INET || family == AF_INET6) && sk->sk_protocol == IPPROTO_UDP && refuse_udp(s, sk, msg, pid, taint))
+        return 1;
+    if (!taint || !size)
+        return 0;
+    if (family == AF_UNIX) {
         struct unix_sock *u = (void *)sk;
         struct file_id id = { .ino = (__u64)BPF_CORE_READ(u, peer), .dev = SOCKET_DEV };
         if (id.ino)
@@ -495,18 +551,18 @@ static __always_inline int refuse_send(struct socket *sock, int size)
     return 0;
 }
 
-SEC("lsm/socket_sendmsg") int BPF_PROG(on_send_lsm, struct socket *sock, void *msg, int size, int ret)
+SEC("lsm/socket_sendmsg") int BPF_PROG(on_send_lsm, struct socket *sock, struct msghdr *msg, int size, int ret)
 {
     if (ret)
         return ret;
-    return refuse_send(sock, size) ? -EPERM : 0;
+    return refuse_send(sock, msg, size) ? -EPERM : 0;
 }
 
 // Without BPF LSM the data is queued but every packet is dropped. It stays queued
 // until the connection times out, so the block must not be lifted before then.
-SEC("fentry/security_socket_sendmsg") int BPF_PROG(on_send_drop, struct socket *sock, void *msg, int size)
+SEC("fentry/security_socket_sendmsg") int BPF_PROG(on_send_drop, struct socket *sock, struct msghdr *msg, int size)
 {
-    if (refuse_send(sock, size)) {
+    if (refuse_send(sock, msg, size)) {
         __u64 cookie = bpf_get_socket_cookie(sock->sk);
         __u8 one = 1;
         bpf_map_update_elem(&BLOCKED, &cookie, &one, BPF_ANY);
@@ -726,6 +782,18 @@ SEC("fentry/security_file_permission") int BPF_PROG(on_file_use, struct file *fi
     }
     struct copy c = { .taint = taint, .ns = bpf_ktime_get_ns() };
     bpf_map_update_elem(&COPIES, &id, &c, BPF_ANY);
+    return 0;
+}
+
+// A service or container is starting. It needs its rules before its first connection.
+SEC("tp_btf/cgroup_mkdir") int BPF_PROG(on_group_start)
+{
+    __u64 *e = bpf_ringbuf_reserve(&STARTED, sizeof(*e), 0);
+    // If this is full, the agent already knows.
+    if (e) {
+        *e = 0;
+        bpf_ringbuf_submit(e, 0);
+    }
     return 0;
 }
 

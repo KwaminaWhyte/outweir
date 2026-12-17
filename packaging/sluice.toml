@@ -5,6 +5,12 @@ mode = "learn"
 # Folders searched for lockfiles once a day. These are the defaults.
 # package_paths = ["/srv", "/opt", "/var/www", "/home", "/root"]
 
+# Programs trusted to use raw or packet sockets, which bypass every other rule. `sluice learned`
+# lists the ones that do. On kernels without BPF LSM, Enforce mode ends any other program that opens
+# a packet socket. Setting this replaces the defaults: DHCP clients, NetworkManager,
+# wpa_supplicant, keepalived, systemd-networkd, Docker and Podman.
+# packet_programs = ["/usr/bin/dockerd"]
+
 # Domains with many odd-looking lookups that you trust, such as spam block lists.
 # dns_ignore = ["zen.spamhaus.org"]
 
@@ -17,14 +23,20 @@ mode = "learn"
 # who   = { unit = "api.service", exe = "/srv/api/bin/api" }
 # where = { host = "db.internal", port = 5432, proto = "tcp" }
 
+# Container rules use Docker or Podman names and cover everything in the container.
+# [[rule]]
+# name  = "shop to its database"
+# who   = { container = "shop-api-*" }
+# where = { container = "shop-db-1", port = 5432, proto = "tcp" }
+
 # The daily package check downloads public lists. In enforce mode it needs these rules.
 # [[rule]]
 # name  = "package lists"
-# who   = { exe = "/usr/local/bin/sluice" }
+# who   = { exe = "/usr/bin/sluice" }
 # where = { host = "osv-vulnerabilities.storage.googleapis.com", port = 443, proto = "tcp" }
 # [[rule]]
 # name  = "exploited list"
-# who   = { exe = "/usr/local/bin/sluice" }
+# who   = { exe = "/usr/bin/sluice" }
 # where = { host = "www.cisa.gov", port = 443, proto = "tcp" }
 
 [[watch]]

@@ -12,8 +12,13 @@ use std::{
 };
 
 use sluice_model::{FileId, SecretFile};
-use sluice_policy::{Config, parse_net};
+use sluice_policy::{Config, Where, parse_net};
 use sluice_sensor_linux::{KernelConfig, KernelRule, Sensor, WatchedFile};
+
+use crate::{
+    Paths,
+    containers::{self, Container},
+};
 
 /// Old addresses stay allowed this long, since programs hold on to them.
 const GRACE: Duration = Duration::from_secs(600);
@@ -75,6 +80,8 @@ pub struct Resolver {
     hosts: HashMap<String, HashMap<IpAddr, Instant>>,
     next_lookup: Option<Instant>,
     file_ids: HashMap<PathBuf, u32>,
+    /// The last list that could be read.
+    containers: Vec<Container>,
     pub files: HashMap<u32, SecretFile>,
     /// Only answers from these are believed.
     pub servers: Vec<IpAddr>,
@@ -183,7 +190,7 @@ impl Resolver {
         }
     }
 
-    pub fn resolve(&mut self, config: &Config, sensor: &mut Sensor, cgroup: &Path) -> (KernelConfig, Vec<String>) {
+    pub fn resolve(&mut self, config: &Config, sensor: &mut Sensor, paths: &Paths) -> (KernelConfig, Vec<String>) {
         let mut problems = vec![];
         let mut out = KernelConfig {
             manage_ports: config.manage_ports.clone(),
@@ -210,6 +217,12 @@ impl Resolver {
                     .map(|&ip| open(ip, if ip.is_ipv4() { 32 } else { 128 }, Some(53))),
             );
         }
+        if config.rule.iter().any(|r| r.who.container.is_some() || r.to.container.is_some()) {
+            match containers::list(&paths.engines) {
+                Ok(c) => self.containers = c,
+                Err(e) => problems.push(format!("container rules may be out of date: {e:#}")),
+            }
+        }
         for r in &config.rule {
             let mut exe = None;
             if let Some(path) = &r.who.exe {
@@ -221,33 +234,45 @@ impl Resolver {
                     }
                 }
             }
-            let mut unit = None;
+            let mut units = vec![None];
             if let Some(name) = &r.who.unit {
-                unit = unit_id(cgroup, name);
-                if unit.is_none() {
+                units = vec![unit_id(&paths.cgroup, name)];
+                if units == [None] {
                     problems.push(format!("rule \"{}\" is inactive: {name} is not running", r.name));
                     continue;
                 }
             }
-            let nets: Vec<(IpAddr, u8)> = match (&r.to.host, &r.to.net) {
-                (Some(h), _) => self
-                    .hosts
-                    .get(h)
-                    .into_iter()
-                    .flatten()
-                    .map(|(ip, _)| (*ip, if ip.is_ipv4() { 32 } else { 128 }))
-                    .collect(),
-                (_, Some(n)) => parse_net(n).into_iter().collect(),
+            if let Some(name) = &r.who.container {
+                let running = self.containers.iter().filter(|c| c.matches(name));
+                units = running.filter_map(|c| c.cgroup(&paths.cgroup)).map(Some).collect();
+                if units.is_empty() {
+                    problems.push(format!("rule \"{}\" is inactive: container {name} is not running", r.name));
+                }
+            }
+            let whole = |ip: &IpAddr| (*ip, if ip.is_ipv4() { 32 } else { 128 });
+            let nets: Vec<(IpAddr, u8)> = match &r.to {
+                Where { host: Some(h), .. } => self.hosts.get(h).into_iter().flatten().map(|(ip, _)| whole(ip)).collect(),
+                Where { net: Some(n), .. } => parse_net(n).into_iter().collect(),
+                Where { container: Some(name), .. } => {
+                    let targets = self.containers.iter().filter(|c| c.matches(name));
+                    let ips: Vec<_> = targets.flat_map(|c| &c.ips).map(whole).collect();
+                    if ips.is_empty() {
+                        problems.push(format!("rule \"{}\" is inactive: container {name} has no address", r.name));
+                    }
+                    ips
+                }
                 _ => vec![],
             };
-            out.rules.extend(nets.into_iter().map(|(net, prefix)| KernelRule {
-                exe,
-                unit,
-                port: r.to.port,
-                proto: r.to.proto.map(|p| p as u8),
-                net,
-                prefix,
-            }));
+            for unit in units {
+                out.rules.extend(nets.iter().map(|&(net, prefix)| KernelRule {
+                    exe,
+                    unit,
+                    port: r.to.port,
+                    proto: r.to.proto.map(|p| p as u8),
+                    net,
+                    prefix,
+                }));
+            }
         }
         self.watches(config, sensor, &mut out, &mut problems);
         out.packet_ok = config.packet_programs.iter().filter_map(|p| sensor.identify(p).ok()).collect();

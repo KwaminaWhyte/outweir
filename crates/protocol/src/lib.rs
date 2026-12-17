@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use sluice_model::{Incident, Mode};
 
 pub const SOCKET: &str = "/run/sluice/sluice.sock";
+/// Stands in for a destination in `Learned`.
+pub const RAW_SOCKET: &str = "a raw network socket";
 pub const MAX_REQUEST: u64 = 1 << 20;
 
 #[derive(Debug, Serialize, Deserialize)]

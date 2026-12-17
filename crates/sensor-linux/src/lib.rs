@@ -111,6 +111,7 @@ pub struct Sensor {
     urgent: RingBuf<MapData>,
     routine: RingBuf<MapData>,
     dns: RingBuf<MapData>,
+    started: RingBuf<MapData>,
     /// Totals at the last look. None until the first one.
     uploads: Option<StdMap<RawFlow, u64>>,
     settings: RawSettings,
@@ -151,6 +152,7 @@ impl Sensor {
         let urgent = RingBuf::try_from(bpf.take_map("URGENT").context("URGENT")?)?;
         let routine = RingBuf::try_from(bpf.take_map("ROUTINE").context("ROUTINE")?)?;
         let dns = RingBuf::try_from(bpf.take_map("DNS").context("DNS")?)?;
+        let started = RingBuf::try_from(bpf.take_map("STARTED").context("STARTED")?)?;
         let settings = RawSettings {
             mode: mode as u32,
             shapes: 0,
@@ -160,6 +162,7 @@ impl Sensor {
             urgent,
             routine,
             dns,
+            started,
             uploads: None,
             settings,
             links,
@@ -196,6 +199,7 @@ impl Sensor {
             ("on_fork", "sched_process_fork"),
             ("on_exec", "sched_process_exec"),
             ("on_exit", "sched_process_exit"),
+            ("on_group_start", "cgroup_mkdir"),
         ] {
             let p: &mut BtfTracePoint = self.bpf.program_mut(name).context(name)?.try_into()?;
             p.load(hook, &btf).with_context(|| format!("loading {name}"))?;
@@ -341,8 +345,18 @@ impl Sensor {
     }
 
     /// Become readable when something needs attention at once.
-    pub fn wakers(&self) -> Result<[OwnedFd; 2]> {
-        Ok([self.dns.as_fd().try_clone_to_owned()?, self.urgent.as_fd().try_clone_to_owned()?])
+    pub fn wakers(&self) -> Result<Vec<OwnedFd>> {
+        let queues = [&self.dns, &self.urgent, &self.started];
+        Ok(queues.iter().map(|q| q.as_fd().try_clone_to_owned()).collect::<Result<_, _>>()?)
+    }
+
+    /// True if a service or container started since the last call.
+    pub fn started(&mut self) -> bool {
+        let mut any = false;
+        while self.started.next().is_some() {
+            any = true;
+        }
+        any
     }
 
     pub fn drain_dns(&mut self, mut each: impl FnMut(DnsPacket)) {

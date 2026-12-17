@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/sluice packages --daily
+ExecStart=/usr/bin/sluice packages --daily
 CacheDirectory=sluice
 CacheDirectoryMode=0700
 Nice=10

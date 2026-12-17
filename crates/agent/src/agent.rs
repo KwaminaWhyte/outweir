@@ -16,7 +16,7 @@ use sluice_correlate::{Engine, Uploads};
 use sluice_dns::{Names, Source, Tunnels};
 use sluice_model::{Dest, Event, Incident, Kind, Mode, Severity};
 use sluice_policy::{Alerts, Config};
-use sluice_protocol::{Learned, MaliciousPackage, Request, Response, Status};
+use sluice_protocol::{Learned, MaliciousPackage, RAW_SOCKET, Request, Response, Status};
 use sluice_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
 use sluice_store::{Seen, Store};
 
@@ -29,6 +29,7 @@ use crate::{
 const TICK: Duration = Duration::from_millis(50);
 const REFRESH: Duration = Duration::from_secs(5);
 const COUNT_UPLOADS: Duration = Duration::from_secs(10);
+const SETTLE: Duration = Duration::from_millis(100);
 const MAX_SEEN: usize = 10_000;
 
 #[derive(Clone)]
@@ -130,10 +131,16 @@ pub fn run(paths: Paths) -> Result<()> {
     println!("sluiced is running in {:?} mode", agent.active.mode());
 
     let (mut next_refresh, mut next_prune, mut next_count) = (Instant::now() + REFRESH, Instant::now(), Instant::now());
+    let (mut last_refresh, mut again) = (Instant::now(), false);
     loop {
         let call = calls.recv_timeout(TICK);
         // Before answering, so a reply always reflects what has already happened.
         agent.drain();
+        if agent.sensor.started() && agent.follows_groups() {
+            // Soon, but never so often that someone making cgroups in a loop keeps the agent busy.
+            next_refresh = next_refresh.min(last_refresh + SETTLE);
+            again = true;
+        }
         if let Ok(Call::Ask(request, reply)) = call {
             let answer = agent.handle(request).unwrap_or_else(|e| Response::Error(format!("{e:#}")));
             let _ = reply.send(answer);
@@ -143,7 +150,14 @@ pub fn run(paths: Paths) -> Result<()> {
             report(agent.roll_back());
         }
         if next_refresh <= Instant::now() {
-            next_refresh = Instant::now() + REFRESH;
+            last_refresh = Instant::now();
+            // A container gets its address a moment after it starts.
+            next_refresh = last_refresh
+                + if std::mem::take(&mut again) {
+                    Duration::from_secs(1)
+                } else {
+                    REFRESH
+                };
             report(agent.refresh());
             report(agent.flush());
         }
@@ -188,7 +202,7 @@ fn deliver(db: PathBuf, config: Arc<Mutex<Alerts>>) {
 
 impl Agent {
     fn refresh(&mut self) -> Result<()> {
-        let (want, mut problems) = self.resolver.resolve(&self.active.config, &mut self.sensor, &self.paths.cgroup);
+        let (want, mut problems) = self.resolver.resolve(&self.active.config, &mut self.sensor, &self.paths);
         if want != self.pushed {
             self.sensor.configure(&want)?;
             self.pushed = want;
@@ -202,6 +216,14 @@ impl Agent {
         }
         self.problems = problems;
         Ok(())
+    }
+
+    /// True if a rule depends on a service or container, whose kernel ID changes with every start.
+    fn follows_groups(&self) -> bool {
+        let rules = &self.active.config.rule;
+        rules
+            .iter()
+            .any(|r| r.who.unit.is_some() || r.who.container.is_some() || r.to.container.is_some())
     }
 
     fn drain(&mut self) {
@@ -287,10 +309,15 @@ impl Agent {
     }
 
     fn on_event(&mut self, e: &Event) -> Result<()> {
-        if let Some(d) = e.dest.filter(|_| !e.approved && matches!(e.kind, Kind::Connect | Kind::Datagram)) {
+        let place = match e.kind {
+            Kind::Connect | Kind::Datagram if !e.approved => e.dest.map(|d| seen_as(d, e.domain.as_deref())),
+            Kind::RawSocket | Kind::PacketSocket => Some(RAW_SOCKET.into()),
+            _ => None,
+        };
+        if let Some(dest) = place {
             let key = Seen {
                 program: e.program.clone(),
-                dest: seen_as(d, e.domain.as_deref()),
+                dest,
             };
             if self.seen.len() < MAX_SEEN || self.seen.contains_key(&key) {
                 *self.seen.entry(key).or_default() += 1;

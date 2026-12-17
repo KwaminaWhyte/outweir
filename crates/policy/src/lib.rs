@@ -55,6 +55,8 @@ pub struct Who {
     pub exe: Option<PathBuf>,
     /// A systemd unit, such as `api.service`.
     pub unit: Option<String>,
+    /// A container name, which may end in `*`. The rule covers everything in it.
+    pub container: Option<String>,
     /// Must be set to true to write a rule for every program.
     #[serde(default)]
     pub any: bool,
@@ -65,6 +67,8 @@ pub struct Who {
 pub struct Where {
     pub host: Option<String>,
     pub net: Option<String>,
+    /// The addresses of a container on this machine.
+    pub container: Option<String>,
     pub port: Option<u16>,
     pub proto: Option<Proto>,
 }
@@ -164,7 +168,14 @@ fn packet_programs() -> Vec<PathBuf> {
         "/usr/sbin/dhclient",
         "/usr/sbin/dhcpcd",
         "/usr/sbin/NetworkManager",
+        "/usr/sbin/wpa_supplicant",
+        "/usr/sbin/keepalived",
         "/usr/lib/systemd/systemd-networkd",
+        // These announce a container's address when it starts.
+        "/usr/bin/dockerd",
+        "/usr/sbin/dockerd",
+        "/usr/lib/podman/netavark",
+        "/usr/libexec/podman/netavark",
     ]
     .map(PathBuf::from)
     .to_vec()
@@ -246,8 +257,20 @@ impl Config {
 
 impl Rule {
     fn check(&self) -> Result<()> {
-        let named = self.who.exe.is_some() || self.who.unit.is_some();
-        ensure!(named != self.who.any, "`who` needs an exe or unit, or `any = true` on its own");
+        let named = self.who.exe.is_some() || self.who.unit.is_some() || self.who.container.is_some();
+        ensure!(
+            named != self.who.any,
+            "`who` needs an exe, unit or container, or `any = true` on its own"
+        );
+        for c in [&self.who.container, &self.to.container].into_iter().flatten() {
+            let name = c.strip_suffix('*').unwrap_or(c);
+            let plain = name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
+            ensure!(plain && !name.is_empty(), "`container` must be a name, and may end in `*`");
+        }
+        ensure!(
+            self.who.container.is_none() || (self.who.exe.is_none() && self.who.unit.is_none()),
+            "`container` covers the whole container, so it can't be combined with `exe` or `unit`"
+        );
         if let Some(exe) = &self.who.exe {
             ensure!(exe.is_absolute(), "`exe` must be an absolute path");
             if is_interpreter(&exe.to_string_lossy()) && self.who.unit.is_none() {
@@ -260,10 +283,11 @@ impl Rule {
         if let Some(unit) = &self.who.unit {
             ensure!(!unit.contains('/') && unit.contains('.'), "`unit` should look like `api.service`");
         }
-        match (&self.to.host, &self.to.net) {
-            (Some(h), None) => ensure!(!h.is_empty() && !h.contains(['*', '/', ':']), "`host` must be one plain name"),
-            (None, Some(n)) => drop(parse_net(n)?),
-            _ => bail!("`where` needs either `host` or `net`"),
+        match (&self.to.host, &self.to.net, &self.to.container) {
+            (Some(h), None, None) => ensure!(!h.is_empty() && !h.contains(['*', '/', ':']), "`host` must be one plain name"),
+            (None, None, Some(_)) => {}
+            (None, Some(n), None) => drop(parse_net(n)?),
+            _ => bail!("`where` needs one of `host`, `net` or `container`"),
         }
         Ok(())
     }
@@ -295,6 +319,12 @@ mod tests {
         assert!(rule(r#"{ any = true, exe = "/bin/x" }"#, to).is_err());
         assert!(rule("{ any = true }", "{ port = 443 }").is_err(), "everywhere by accident");
         assert!(rule("{ any = true }", r#"{ net = "10.0.0.0/64" }"#).is_err());
+        assert!(rule(r#"{ container = "shop-api-*" }"#, r#"{ container = "shop-db-1", port = 5432 }"#).is_ok());
+        assert!(rule(r#"{ container = "*" }"#, to).is_err());
+        assert!(
+            rule(r#"{ container = "a", exe = "/bin/x" }"#, to).is_err(),
+            "a path inside the container"
+        );
         assert!(rule(r#"{ exe = "/bin/x", unti = "a.service" }"#, to).is_err(), "typo");
         assert!(Config::parse("mode = \"learn\"\n[[watch]]\npath = \"/a\"\nreaders = [\"/usr/bin/node\"]").is_err());
         let hook = |u: &str| Config::parse(&format!("mode = \"learn\"\n[alerts.webhook]\nurl = \"{u}\"\nsecret_file = \"/a\""));

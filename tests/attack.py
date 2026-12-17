@@ -154,7 +154,7 @@ def start(mode, extra="", keep=False):
     open(f"{T}/sluice.toml", "w").write(config(mode, extra))
     log = open(f"{T}/agent.log", "w")
     agent = subprocess.Popen(
-        [f"{BIN}/sluiced", "run", "--config", f"{T}/sluice.toml", "--state", f"{T}/state", "--socket", SOCK, "--cgroup", CG, "--pins", PINS, "--lsm", LSM],
+        [f"{BIN}/sluiced", "run", "--config", f"{T}/sluice.toml", "--state", f"{T}/state", "--socket", SOCK, "--cgroup", CG, "--pins", PINS, "--lsm", LSM, "--engine", f"{T}/engine.sock"],
         stdout=log, stderr=log,
     )
     if not until(lambda: "is running" in open(f"{T}/agent.log").read() or agent.poll() is not None) or agent.poll() is not None:
@@ -260,6 +260,14 @@ check("guard: packet socket refused", "got it" not in r.stdout)
 r = run("socket.socket(17,3,0)\nprint('got it')")
 check("guard: clean program may still use a packet socket", "got it" in r.stdout, r.stderr[-100:])
 run(READ + f"open('{T}/drop1','w').write('copy')")
+nothing_leaves("guard: blocked connection, then connect again to free it", f"s=socket.create_connection(('{OUT}',{BAD}),2)\n" + READ + f"""
+try: s.sendall(b'x'*50)
+except OSError: pass
+for to in ('{OUT}',{BAD}),('{OUT}',{GOOD}):
+    try: s.connect(to)
+    except OSError: pass
+time.sleep(1)""")
+nothing_leaves("guard: UDP socket connected before the read", f"s=socket.socket(2,2); s.connect(('{OUT}',{BAD}))\n" + READ + "s.send(b'x'*50)")
 nothing_leaves("guard: secret copied to a file, unrelated program sends it", f"open('{T}/drop1').read()\n" + send(BAD))
 run(f"subprocess.run('cat {SECRET} > {T}/drop2', shell=True)")
 nothing_leaves("guard: same, copied with a shell redirect", f"open('{T}/drop2').read()\n" + send(BAD))
@@ -343,11 +351,69 @@ nothing_leaves("enforce: unit rule doesn't cover other programs", udp)
 nothing_leaves("enforce: unit rule doesn't cover other protocols", send(BAD), unit="/system.slice/api.service")
 r = run("socket.socket(17,3,0)\nprint('got it')")
 check("enforce: packet socket refused even when clean", "got it" not in r.stdout)
+blocks = lambda: sum(i["blocked"] for i in incidents())
+had = blocks()
+r = run(f"s=socket.socket(2,2); s.connect(('{OUT}',{BAD})); print(s.getsockname()[0])")
+time.sleep(0.5)
+check("enforce: a UDP connect that sends nothing is allowed and not reported", "10.77.0.1" in r.stdout and blocks() == had, r.stderr)
+nothing_leaves("enforce: sending on that connected UDP socket is refused", f"s=socket.socket(2,2); s.connect(('{OUT}',{BAD})); s.send(b'x'*9)")
+check("enforce: and is reported", until(lambda: blocks() > had))
+nothing_leaves("enforce: same over IPv6", f"s=socket.socket(10,2); s.connect(('fd77::2',{BAD})); s.send(b'x'*9)")
+nothing_leaves("enforce: switching an approved UDP socket to a bad address", f"""
+s=socket.socket(2,2); s.connect(('127.0.0.1',9)); s.send(b'x'); s.connect(('{OUT}',{BAD})); s.send(b'x'*9)""")
+arrives("enforce: connected UDP works with a rule", BAD, f"s=socket.socket(2,2); s.connect(('{OUT}',{BAD})); s.send(b'x'*9)", unit="/system.slice/api.service")
 check("enforce: plain block is a warning", until(lambda: any(i["severity"] == "warning" for i in incidents())))
 shutil.copy(f"{T}/api", f"{T}/api.new")
 os.replace(f"{T}/api.new", f"{T}/api")
 time.sleep(6)
 arrives("enforce: rule follows an upgraded program", BAD, send(BAD), exe=f"{T}/api")
+
+# ---------- containers ----------
+API_ID, DB_ID, NEW_ID = "a1" * 32, "b2" * 32, "c3" * 32
+listed = [(API_ID, "shop-api-1", "10.77.0.9"), (DB_ID, "shop-db-1", OUT)]
+
+
+def engine():
+    """Answers like the Docker API."""
+    s = socket.socket(socket.AF_UNIX)
+    s.bind(f"{T}/engine.sock")
+    s.listen()
+    while True:
+        c, _ = s.accept()
+        c.recv(4096)
+        body = [{"Id": i, "Names": ["/" + n], "NetworkSettings": {"Networks": {"shop": {"IPAddress": ip}}}} for i, n, ip in listed]
+        c.sendall(b"HTTP/1.0 200 OK\r\n\r\n" + json.dumps(body).encode())
+        c.close()
+
+
+threading.Thread(target=engine, daemon=True).start()
+scope = lambda i: f"/system.slice/docker-{i}.scope"
+for i in (API_ID, DB_ID):
+    os.makedirs(CG + scope(i), exist_ok=True)
+start("enforce", f"""
+[[rule]]
+name = "api to database"
+who = {{ container = "shop-api-*" }}
+where = {{ container = "shop-db-1", port = {BAD} }}
+[[rule]]
+name = "api unit"
+who = {{ unit = "api.service" }}
+where = {{ net = "{OUT}", port = {BAD} }}
+""")
+arrives("containers: rule by container names", BAD, send(BAD), unit=scope(API_ID))
+nothing_leaves("containers: rule doesn't cover other containers", send(BAD), unit=scope(DB_ID))
+nothing_leaves("containers: rule doesn't cover other ports", send(BAD + 1000), unit=scope(API_ID))
+time.sleep(1.5)
+listed.append((NEW_ID, "shop-api-2", ""))
+os.makedirs(CG + scope(NEW_ID), exist_ok=True)
+time.sleep(0.3)
+arrives("containers: a new replica works at once", BAD, send(BAD), unit=scope(NEW_ID))
+os.rmdir(f"{CG}/system.slice/api.service")
+os.makedirs(f"{CG}/system.slice/api.service")
+time.sleep(0.3)
+arrives("units: a restarted service works at once", BAD, send(BAD), unit="/system.slice/api.service")
+for i in (API_ID, DB_ID, NEW_ID):
+    os.rmdir(CG + scope(i))
 
 # ---------- safe changes ----------
 saved = open(f"{T}/sluice.toml").read()
@@ -391,7 +457,7 @@ check("control: ordinary users can't change the mode", r.returncode != 0 and ask
 s = socket.socket(socket.AF_UNIX)
 s.connect(SOCK)
 s.sendall(b"\xff\x00{{{\n")
-check("control: junk input is rejected, agent survives", b"error" in s.recv(999) and "status" in ask("status"))
+check("control: junk input is rejected, agent survives", "error" in s.makefile().readline() and "status" in ask("status"))
 tcp = {l.split()[9] for f in ("tcp", "tcp6", "udp", "udp6") for l in open(f"/proc/{agent.pid}/net/{f}").readlines()[1:]}
 fds = {os.readlink(f"/proc/{agent.pid}/fd/{f}") for f in os.listdir(f"/proc/{agent.pid}/fd")}
 check("control: agent has no network sockets open", not any(f"socket:[{i}]" in fds for i in tcp))
@@ -516,20 +582,22 @@ check("ai: nothing is sent without a yes", r.returncode != 0 and not prompts and
 r = cli("explain", which, "--yes")
 check("ai: explains an incident, without root or links", "AI" in r.stdout and "[link removed]" in r.stdout and "evil" not in r.stdout, r.stdout + r.stderr)
 check("ai: only what was shown is sent, never values", len(prompts) == 1 and prompts[0]["messages"][1]["content"] in r.stderr and "FAKE" not in json.dumps(prompts))
+run("socket.socket(2,3,1)")
 r = cli("suggest")
+check("learn: raw sockets are listed before Enforce refuses them", "packet_programs" in r.stdout, r.stdout[-500:])
 open(f"{T}/suggested.toml", "w").write('mode = "enforce"\n' + r.stdout)
 r = subprocess.run([f"{BIN}/sluiced", "check", "--config", f"{T}/suggested.toml"], capture_output=True, text=True)
 check("suggest: the output is a valid config", r.returncode == 0, r.stderr)
 
 # ---------- flood ----------
 start("learn")
-flood = spawn(code(f"s=socket.socket(2,2); s.setsockopt(1,6,1)\nfor i in range(400000):\n s.connect(('10.77.%d.%d'%(i>>8&255,i&255),1+i%60000))\nprint('done')"), stdout=subprocess.PIPE, text=True)
+flood = spawn(code(f"s=socket.socket(2,2); s.setsockopt(1,5,1)\nfor i in range(400000):\n try: s.sendto(b'',('10.78.%d.%d'%(i>>8&255,i&255),1+i%60000))\n except OSError: pass\nprint('done')"), stdout=subprocess.PIPE, text=True)
 time.sleep(0.5)
 run(READ + send(BAD, size=5000))
 check("flood: the flood itself completed", "done" in flood.communicate()[0])
 found = until(theft("likely"))
 st = ask("status")["status"]
-check("flood: theft is still caught among 400,000 connections", found and st["lost_urgent_events"] == 0, st)
+check("flood: theft is still caught among 400,000 datagrams", found and st["lost_urgent_events"] == 0, st)
 check("flood: skipped events are counted, not hidden", st["limited_events"] > 100000, st)
 
 # ---------- cost ----------

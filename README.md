@@ -11,11 +11,17 @@ Status: the Linux agent works in tests but is early. Don't rely on it yet, and d
 
 ## Linux agent
 
-Needs root, cgroup v2 and a kernel with BTF.
+Needs root, cgroup v2, a kernel with BTF, and glibc 2.36 or newer (Debian 12, Ubuntu 24.04, Fedora 37 or later). Only tested on arm64 so far.
 
 ```sh
-sluiced check --config packaging/sluice.toml
-sluiced run            # normally started by packaging/sluiced.service
+packaging/linux/build.sh                          # makes dist/*.deb and dist/*.rpm; needs Docker
+sudo apt install ./dist/*.deb                     # or: sudo dnf install ./dist/*.rpm
+sudo systemctl enable --now sluiced sluice-packages.timer
+```
+
+It starts in Learn mode, which blocks nothing. The config is `/etc/sluice/sluice.toml`.
+
+```sh
 sluice status
 sluice learned         # destinations without a rule
 sluice mode guard      # undoes itself in 5 minutes unless you run: sluice confirm
@@ -26,9 +32,9 @@ sluice packages DIR    # known malicious or vulnerable packages; works without t
 sluiced unload         # removes every hook
 ```
 
-Stopping the agent doesn't stop protection: the last rules stay active in the kernel until `sluiced unload` or a reboot.
+Stopping the agent doesn't stop protection: the last rules stay active in the kernel until `sluiced unload` or a reboot. Removing the package unloads them.
 
-`packaging/sluice-packages.timer` checks packages once a day. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
+`sluice-packages.timer` checks packages once a day. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
 
 ## Development
 

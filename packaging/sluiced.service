@@ -4,7 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/sbin/sluiced run
+ExecStart=/usr/bin/sluiced run
 Restart=always
 RestartSec=2
 StateDirectory=sluice

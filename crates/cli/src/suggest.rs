@@ -4,7 +4,7 @@ use std::net::IpAddr;
 use anyhow::Result;
 use sluice_ai::Verdict;
 use sluice_model::is_interpreter;
-use sluice_protocol::Learned;
+use sluice_protocol::{Learned, RAW_SOCKET};
 
 /// The AI gets no more than this at once, most used first.
 const MOST: usize = 60;
@@ -73,6 +73,10 @@ pub fn print(list: &[Learned], ai: bool, yes: bool) -> Result<()> {
         let note = notes.iter().find(|x| x.number == n);
         if let Some(note) = note {
             println!("# AI, may be wrong: {}. {}", crate::ai::word(note.verdict), note.reason);
+        }
+        if l.dest == RAW_SOCKET {
+            println!("# Enforce mode refuses this. If you trust the program, add it to `packet_programs`.\n");
+            continue;
         }
         // The AI can only switch a suggestion off, never on.
         let suspicious = note.is_some_and(|x| x.verdict == Verdict::Suspicious);

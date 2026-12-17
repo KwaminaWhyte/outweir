@@ -1,6 +1,7 @@
 //! `sluiced`: the privileged agent. Without it, the last rules stay active in the kernel.
 #![cfg(target_os = "linux")]
 mod agent;
+mod containers;
 mod resolve;
 mod server;
 
@@ -14,6 +15,8 @@ pub struct Paths {
     pub socket: PathBuf,
     pub cgroup: PathBuf,
     pub pins: PathBuf,
+    /// Container engines to ask for names and addresses.
+    pub engines: Vec<PathBuf>,
     /// Set with `--lsm off`, to test the fallback used on kernels without BPF LSM.
     pub lsm: bool,
 }
@@ -25,6 +28,7 @@ fn paths(args: &[String]) -> Result<Paths> {
         socket: sluice_protocol::SOCKET.into(),
         cgroup: "/sys/fs/cgroup".into(),
         pins: "/sys/fs/bpf/sluice".into(),
+        engines: vec!["/run/docker.sock".into(), "/run/podman/podman.sock".into()],
         lsm: true,
     };
     for pair in args.chunks(2) {
@@ -35,6 +39,10 @@ fn paths(args: &[String]) -> Result<Paths> {
             "--socket" => &mut p.socket,
             "--cgroup" => &mut p.cgroup,
             "--pins" => &mut p.pins,
+            "--engine" => {
+                p.engines = vec![value.into()];
+                continue;
+            }
             "--lsm" => {
                 p.lsm = value != "off";
                 continue;
@@ -64,6 +72,8 @@ fn main() -> Result<()> {
                 sluice_sensor_linux::unload(&p.pins)
             }
         }
-        _ => bail!("usage: sluiced run|check|unload [--config FILE] [--state DIR] [--socket PATH] [--cgroup DIR] [--pins DIR]"),
+        _ => bail!(
+            "usage: sluiced run|check|unload [--config FILE] [--state DIR] [--socket PATH] [--cgroup DIR] [--pins DIR] [--engine SOCKET]"
+        ),
     }
 }

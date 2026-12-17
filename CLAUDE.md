@@ -12,7 +12,7 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 
 ## Verify
 - `./dev.sh sh tests/run.sh`: format, lint, unit tests, then the attack tests with and without BPF LSM. Docker must be running.
-- `tests/distros.sh`: the same attack tests on real Ubuntu, Fedora and Debian kernels. Run after changing `crates/sensor-linux` or `packaging`. Also runs `tests/service.sh`.
+- `tests/distros.sh`: the same attack tests on real Ubuntu, Fedora and Debian kernels. Run after changing `crates/sensor-linux` or `packaging`. Also installs the real packages (`tests/service.sh`) and tests with real Docker (`tests/containers.sh`).
 - UI prototype: `cd spikes/ui-list && cargo clippy --release -- -D warnings && cargo build --release`
 
 ## Gotchas
@@ -20,6 +20,7 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - `bpf_d_path` leaves junk after the string terminator. Copy into a zeroed buffer before using it as a map key.
 - A GPUI app owns a hidden helper window. Pick the window by size when taking screenshots.
 - Never use `stat` for a file's kernel identity; it differs on btrfs and overlayfs. Use `Sensor::identify`.
+- A UDP `connect` sends nothing; C libraries use it to choose addresses. Never refuse it, judge the send.
 - The agent needs the host's PID namespace. In containers, pass `--pid=host`.
 - `raw.rs` and `sluice.bpf.c` share struct layouts. Change both together.
 - Old hooks stay attached while a new agent starts, so state both must agree on belongs in a pinned (`KEPT`) map.

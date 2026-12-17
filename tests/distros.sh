@@ -3,23 +3,26 @@
 # Usage: tests/distros.sh [ubuntu-24.04 fedora debian-13 ...]
 # A slow mirror can be replaced: FEDORA_MIRROR=https://dl.fedoraproject.org/pub/fedora/linux
 cd "$(dirname "$0")/.." || exit 1
-mkdir -p target-linux
-./dev.sh sh -c 'cargo build --release --workspace --quiet && cp /target/release/sluiced /target/release/sluice /src/target-linux/' || exit 1
+rm -rf dist
+packaging/linux/build.sh || exit 1
 failed=""
 for distro in ${*:-ubuntu-24.04 fedora debian-13}; do
   vm="sluice-$(echo "$distro" | tr . -)"
   log="target-linux/$vm.log"
   echo "=== $distro"
+  rm -f "$log" "$log.results"
+  limactl delete -f "$vm" >/dev/null 2>&1
   mirror="${FEDORA_MIRROR:-https://download.fedoraproject.org/pub/fedora/linux}"
   if limactl start --tty=false --name "$vm" --cpus 2 --memory 2 --disk 12 --mount-none \
     --set ".images[].location |= sub(\"https://download.fedoraproject.org/pub/fedora/linux\", \"$mirror\")" \
     "template:$distro" >"$log" 2>&1; then
-    limactl copy -r tests packaging target-linux/sluiced target-linux/sluice "$vm:/tmp/" >>"$log" 2>&1
+    limactl copy -r tests packaging dist target-linux/sluiced target-linux/sluice "$vm:/tmp/" >>"$log" 2>&1
     limactl shell --workdir / "$vm" sudo sh -c '
       . /etc/os-release; echo "$PRETTY_NAME, disk $(stat -f -c %T /var/tmp)"
-      mkdir -p /opt/sluice && cp -r /tmp/sluice /tmp/sluiced /tmp/tests /tmp/packaging /opt/sluice/
+      mkdir -p /opt/sluice && cp -r /tmp/sluice /tmp/sluiced /tmp/tests /tmp/packaging /tmp/dist /opt/sluice/
       command -v getenforce >/dev/null && echo "SELinux $(getenforce)"
-      SLUICE_DIR=/var/tmp/sluice-test SLUICE_BIN=/opt/sluice python3 /opt/sluice/tests/attack.py && sh /opt/sluice/tests/service.sh' >"$log.results" 2>&1 || failed="$failed $distro"
+      SLUICE_DIR=/var/tmp/sluice-test SLUICE_BIN=/opt/sluice python3 /opt/sluice/tests/attack.py && sh /opt/sluice/tests/service.sh &&
+      { ! command -v apt-get >/dev/null || sh /opt/sluice/tests/containers.sh; }' >"$log.results" 2>&1 || failed="$failed $distro"
     grep -v "^PASS" "$log.results"
   else
     echo "the VM did not start, see $log"
