@@ -1,6 +1,6 @@
 # Roadmap
 
-**About 20% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
+**About 27% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
 
 | Milestone | Share of v1 | Done |
 |---|---|---|
@@ -9,7 +9,7 @@
 | M2 Desktop app | 20% | 0% |
 | M3 macOS protection | 15% | 0% |
 | M4 Windows protection | 15% | 0% |
-| M5 AI help, package checks and release | 15% | 0% |
+| M5 AI help, package checks and release | 15% | 30% |
 
 A milestone is done when its evidence exists, not on a date. Details are in the [specification](docs/spec-v1.html).
 
@@ -52,14 +52,16 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [ ] Linux desktop packages
 
 ## M5 AI help, package checks and release
-- [ ] Package checks: warn about known malicious or vulnerable packages, using [OSV](https://osv.dev)
-- [ ] AI help: explain incidents and suggest rules, using the user's own provider or a local model
+- [x] Package checks: warn about known malicious or vulnerable packages, using [OSV](https://osv.dev)
+- [x] AI help: explain incidents and comment on suggested rules, using the user's own provider or a local model
+- [ ] Say which package an incident probably came from
+- [ ] Check installed system packages, not only lockfiles
 - [ ] SMS through the user's own provider
 - [ ] Incident export
 - [ ] Signed updates
 - [ ] Outside security review
 
-Package checks and AI help don't depend on M2 to M4, so either can be pulled forward.
+Package checks and AI help came early because they don't depend on M2 to M4.
 
 ## Before the first public release
 - [ ] Final name and trademark check (the `sluice` crate name is taken)

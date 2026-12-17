@@ -2,6 +2,7 @@
 use std::{
     collections::HashMap,
     fs,
+    hash::{DefaultHasher, Hash, Hasher},
     io::Write,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
@@ -13,9 +14,9 @@ use anyhow::{Context, Result};
 use sluice_alert::{Alert, channels};
 use sluice_correlate::Engine;
 use sluice_dns::{Names, Source, Tunnels};
-use sluice_model::{Event, Kind, Mode, Severity};
+use sluice_model::{Event, Incident, Kind, Mode, Severity};
 use sluice_policy::{Alerts, Config};
-use sluice_protocol::{Learned, Request, Response, Status};
+use sluice_protocol::{Learned, MaliciousPackage, Request, Response, Status};
 use sluice_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
 use sluice_store::{Seen, Store};
 
@@ -290,15 +291,47 @@ impl Agent {
         let Some(change) = self.engine.on_event(e, now(), |id| files.get(&id).cloned()) else {
             return Ok(());
         };
-        self.store.save_incident(&change.incident)?;
+        self.record(&change.incident, change.alert)
+    }
+
+    fn record(&self, incident: &Incident, alert: bool) -> Result<()> {
+        self.store.save_incident(incident)?;
         let alerts = &self.active.config.alerts;
-        if change.alert && change.incident.severity >= alerts.min_severity.unwrap_or(Severity::Warning) {
-            let body = serde_json::to_string(&Alert::new(&change.incident, &self.machine))?;
+        if alert && incident.severity >= alerts.min_severity.unwrap_or(Severity::Warning) {
+            let body = serde_json::to_string(&Alert::new(incident, &self.machine))?;
             for c in channels(alerts) {
                 self.store.queue(c, &body, now())?;
             }
         }
         Ok(())
+    }
+
+    /// The same package is found again every day, but only alerts the first time.
+    fn on_package(&self, p: &MaliciousPackage) -> Result<()> {
+        let mut h = DefaultHasher::new();
+        (&p.package, &p.files).hash(&mut h);
+        let id = format!("pkg-{:012x}", h.finish() >> 16);
+        let fresh = !self.store.has_incident(&id)?;
+        let incident = Incident {
+            id,
+            started: now(),
+            updated: now(),
+            severity: Severity::Critical,
+            title: format!("A known malicious package is installed: {}", p.package),
+            programs: vec![],
+            files: vec![],
+            destinations: vec![],
+            bytes_sent: 0,
+            blocked: 0,
+            exposure: None,
+            advice: vec![
+                format!("Listed in: {}", p.files.join(", ")),
+                format!("Read what it does: https://osv.dev/vulnerability/{}", p.report),
+                "Remove it, then replace every credential this machine could reach. It may already have run.".into(),
+            ],
+            incomplete: false,
+        };
+        self.record(&incident, fresh)
     }
 
     fn flush(&mut self) -> Result<()> {
@@ -403,6 +436,10 @@ impl Agent {
                 },
                 confirm_within,
             )?,
+            Request::MaliciousPackage(p) => {
+                self.on_package(&p)?;
+                Response::Done("Recorded.".into())
+            }
             Request::Confirm => {
                 if self.undo.is_none() {
                     return Ok(Response::Error("nothing is waiting to be confirmed".into()));

@@ -2,6 +2,9 @@
 # "guard" or "enforce". Apply changes with `sluice apply FILE`.
 mode = "learn"
 
+# Folders searched for lockfiles once a day. These are the defaults.
+# package_paths = ["/srv", "/opt", "/var/www", "/home", "/root"]
+
 # Domains with many odd-looking lookups that you trust, such as spam block lists.
 # dns_ignore = ["zen.spamhaus.org"]
 
@@ -9,6 +12,16 @@ mode = "learn"
 # name  = "API to Postgres"
 # who   = { unit = "api.service", exe = "/srv/api/bin/api" }
 # where = { host = "db.internal", port = 5432, proto = "tcp" }
+
+# The daily package check downloads public lists. In enforce mode it needs these rules.
+# [[rule]]
+# name  = "package lists"
+# who   = { exe = "/usr/local/bin/sluice" }
+# where = { host = "osv-vulnerabilities.storage.googleapis.com", port = 443, proto = "tcp" }
+# [[rule]]
+# name  = "exploited list"
+# who   = { exe = "/usr/local/bin/sluice" }
+# where = { host = "www.cisa.gov", port = 443, proto = "tcp" }
 
 [[watch]]
 path = "/root/.ssh/id_*"
@@ -32,6 +45,17 @@ path = "/home/*/.kube/config"
 
 [[watch]]
 path = "/home/*/.npmrc"
+
+# Optional AI help for `sluice explain` and `sluice suggest --ai`. You see what is sent first.
+# Secret values and file contents are never sent. A model on this machine keeps everything local:
+# [ai]
+# provider = "openai-compatible"
+# url = "http://127.0.0.1:11434/v1"
+# model = "your-model"
+#
+# [ai]
+# provider = "anthropic"
+# key_file = "/etc/sluice/ai.key"
 
 # [alerts.webhook]
 # url = "https://example.com/sluice"

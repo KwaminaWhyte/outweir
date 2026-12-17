@@ -12,7 +12,7 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 
 ## Verify
 - `./dev.sh sh tests/run.sh`: format, lint, unit tests, then the attack tests with and without BPF LSM. Docker must be running.
-- `tests/distros.sh`: the same attack tests on real Ubuntu, Fedora and Debian kernels. Run after changing `crates/sensor-linux`.
+- `tests/distros.sh`: the same attack tests on real Ubuntu, Fedora and Debian kernels. Run after changing `crates/sensor-linux` or `packaging`. Also runs `tests/service.sh`.
 - UI prototype: `cd spikes/ui-list && cargo clippy --release -- -D warnings && cargo build --release`
 
 ## Gotchas

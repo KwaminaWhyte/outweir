@@ -48,6 +48,10 @@ impl Store {
         Ok(())
     }
 
+    pub fn has_incident(&self, id: &str) -> Result<bool> {
+        Ok(self.0.prepare("SELECT 1 FROM incident WHERE id = ?1")?.exists([id])?)
+    }
+
     pub fn incidents(&self, limit: u32) -> Result<Vec<Incident>> {
         let mut q = self
             .0

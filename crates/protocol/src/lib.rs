@@ -22,6 +22,17 @@ pub enum Request {
     },
     Confirm,
     Undo,
+    /// Sent by the daily package check.
+    MaliciousPackage(MaliciousPackage),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct MaliciousPackage {
+    /// For example `npm flatmap-stream 0.1.1`.
+    pub package: String,
+    /// The public report, such as `MAL-2025-20690`.
+    pub report: String,
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

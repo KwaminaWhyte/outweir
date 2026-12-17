@@ -11,6 +11,12 @@ workspace = true
 [dependencies]
 sluice-model.workspace = true
 sluice-protocol.workspace = true
+sluice-packages.workspace = true
+sluice-ai.workspace = true
+sluice-policy.workspace = true
+toml.workspace = true
+serde.workspace = true
+rustix.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
 

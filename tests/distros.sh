@@ -14,12 +14,12 @@ for distro in ${*:-ubuntu-24.04 fedora debian-13}; do
   if limactl start --tty=false --name "$vm" --cpus 2 --memory 2 --disk 12 --mount-none \
     --set ".images[].location |= sub(\"https://download.fedoraproject.org/pub/fedora/linux\", \"$mirror\")" \
     "template:$distro" >"$log" 2>&1; then
-    limactl copy -r tests target-linux/sluiced target-linux/sluice "$vm:/tmp/" >>"$log" 2>&1
+    limactl copy -r tests packaging target-linux/sluiced target-linux/sluice "$vm:/tmp/" >>"$log" 2>&1
     limactl shell --workdir / "$vm" sudo sh -c '
       . /etc/os-release; echo "$PRETTY_NAME, disk $(stat -f -c %T /var/tmp)"
-      mkdir -p /opt/sluice && cp -r /tmp/sluice /tmp/sluiced /tmp/tests /opt/sluice/
+      mkdir -p /opt/sluice && cp -r /tmp/sluice /tmp/sluiced /tmp/tests /tmp/packaging /opt/sluice/
       command -v getenforce >/dev/null && echo "SELinux $(getenforce)"
-      SLUICE_DIR=/var/tmp/sluice-test SLUICE_BIN=/opt/sluice python3 /opt/sluice/tests/attack.py' >"$log.results" 2>&1 || failed="$failed $distro"
+      SLUICE_DIR=/var/tmp/sluice-test SLUICE_BIN=/opt/sluice python3 /opt/sluice/tests/attack.py && sh /opt/sluice/tests/service.sh' >"$log.results" 2>&1 || failed="$failed $distro"
     grep -v "^PASS" "$log.results"
   else
     echo "the VM did not start, see $log"

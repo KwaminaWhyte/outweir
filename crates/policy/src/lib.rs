@@ -2,7 +2,7 @@
 use std::{net::IpAddr, path::PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sluice_model::{Mode, Severity, is_interpreter};
 
 #[derive(Clone, Debug, Deserialize)]
@@ -28,8 +28,13 @@ pub struct Config {
     pub rule: Vec<Rule>,
     #[serde(default)]
     pub watch: Vec<Watch>,
+    /// Folders searched for lockfiles once a day.
+    #[serde(default = "package_paths")]
+    pub package_paths: Vec<PathBuf>,
     #[serde(default)]
     pub alerts: Alerts,
+    /// Off unless present.
+    pub ai: Option<Ai>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -81,6 +86,23 @@ pub struct Watch {
     pub decoy: bool,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ai {
+    pub provider: Provider,
+    /// Needed for `openai-compatible`, for example `http://127.0.0.1:11434/v1` for Ollama.
+    pub url: Option<String>,
+    pub model: Option<String>,
+    pub key_file: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Provider {
+    Anthropic,
+    OpenaiCompatible,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Alerts {
@@ -128,6 +150,9 @@ fn ssh() -> Vec<u16> {
 fn warning() -> Option<Severity> {
     Some(Severity::Warning)
 }
+fn package_paths() -> Vec<PathBuf> {
+    ["/srv", "/opt", "/var/www", "/home", "/root"].map(PathBuf::from).to_vec()
+}
 fn packet_programs() -> Vec<PathBuf> {
     [
         "/usr/sbin/dhclient",
@@ -149,6 +174,13 @@ pub fn parse_net(s: &str) -> Result<(IpAddr, u8)> {
         .with_context(|| format!("`{s}` has a bad prefix"))?;
     ensure!(prefix <= max, "`{s}` has a bad prefix");
     Ok((ip, prefix))
+}
+
+/// True if nobody on the network can read what is sent to this address.
+fn private(url: &str) -> bool {
+    let host = url.strip_prefix("http://").map(|r| r.split(['/', '?']).next().unwrap_or(""));
+    let host = host.map(|h| h.rsplit_once(':').map_or(h, |(h, _)| h));
+    url.starts_with("https://") || host.is_some_and(local)
 }
 
 fn local(host: &str) -> bool {
@@ -179,12 +211,17 @@ impl Config {
             }
         }
         if let Some(w) = &self.alerts.webhook {
-            let host = w.url.strip_prefix("http://").map(|r| r.split(['/', '?']).next().unwrap_or(""));
-            let host = host.map(|h| h.rsplit_once(':').map_or(h, |(h, _)| h));
+            ensure!(private(&w.url), "the webhook must use https");
+        }
+        if let Some(ai) = &self.ai {
             ensure!(
-                w.url.starts_with("https://") || host.is_some_and(local),
-                "the webhook must use https"
+                ai.url.as_deref().is_none_or(private),
+                "`ai.url` must use https unless it is on this machine"
             );
+            match ai.provider {
+                Provider::Anthropic => ensure!(ai.key_file.is_some(), "`ai` needs `key_file`"),
+                Provider::OpenaiCompatible => ensure!(ai.url.is_some() && ai.model.is_some(), "`ai` needs `url` and `model`"),
+            }
         }
         if let Some(e) = &self.alerts.email {
             ensure!(
@@ -258,5 +295,9 @@ mod tests {
         assert!(hook("http://example.com/x").is_err());
         assert!(hook("http://127.0.0.1.evil.com/x").is_err());
         assert!(hook("http://127.0.0.1:80/x").is_ok());
+        let ai = |t: &str| Config::parse(&format!("mode = \"learn\"\n[ai]\n{t}"));
+        assert!(ai("provider = \"openai-compatible\"\nurl = \"http://10.0.0.5/v1\"\nmodel = \"m\"").is_err());
+        assert!(ai("provider = \"openai-compatible\"\nurl = \"http://localhost:11434/v1\"\nmodel = \"m\"").is_ok());
+        assert!(ai("provider = \"anthropic\"").is_err(), "no key");
     }
 }

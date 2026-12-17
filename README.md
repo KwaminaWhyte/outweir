@@ -20,14 +20,19 @@ sluice status
 sluice learned         # destinations without a rule
 sluice mode guard      # undoes itself in 5 minutes unless you run: sluice confirm
 sluice incidents
+sluice explain ID      # optional AI help from your own provider; shows what is sent first
+sluice suggest         # turns learned destinations into rules to review
+sluice packages DIR    # known malicious or vulnerable packages; works without the agent
 sluiced unload         # removes every hook
 ```
 
 Stopping the agent doesn't stop protection: the last rules stay active in the kernel until `sluiced unload` or a reboot.
 
+`packaging/sluice-packages.timer` checks packages once a day. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
+
 ## Development
 
-`./dev.sh sh tests/run.sh` runs everything in Docker. `tests/distros.sh` repeats the attack tests on real distro kernels.
+`./dev.sh sh tests/run.sh` runs everything in Docker. `tests/distros.sh` repeats the attack tests on real distro kernels and runs the installed services.
 
 ## Licence
 

@@ -1,4 +1,8 @@
-//! `sluice`: talks to the agent on this machine.
+//! `sluice`: talks to the agent on this machine, and checks packages without it.
+mod ai;
+mod packages;
+mod suggest;
+
 use std::{
     io::{BufRead, BufReader, Write},
     os::unix::net::UnixStream,
@@ -8,15 +12,20 @@ use anyhow::{Context, Result, bail};
 use sluice_model::{Exposure, Incident, Mode, Severity};
 use sluice_protocol::{Request, Response, SOCKET, Status};
 
+pub const CONFIG: &str = "/etc/sluice/sluice.toml";
 const HELP: &str = "\
 sluice status              What is protected, and any problems
 sluice incidents           Recent incidents
 sluice show ID             What was read, where it went, what to rotate
+sluice explain ID          Ask your AI provider about an incident. Shows what is sent first.
 sluice learned             Destinations seen without a rule
+sluice suggest [--ai]      Turn those into rules for you to review
 sluice mode MODE [--now]   learn, guard, enforce or isolate
 sluice apply FILE [--now]  Try a new config
 sluice confirm             Keep the last change
 sluice undo                Go back
+sluice packages [DIR]      Look for malicious and vulnerable packages. Needs no agent.
+                           --all lists minor problems too
 
 Changes undo themselves after 5 minutes unless confirmed. --now skips that.
 Isolating takes effect at once and is kept.";
@@ -100,13 +109,20 @@ fn show(i: &Incident) {
 
 fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("packages") => return packages::run(&args[1..]),
+        Some(ai::WORKER) => return ai::worker(),
+        _ => {}
+    }
+    let mut flag = |name: &str| args.iter().position(|a| a == name).map(|i| args.remove(i)).is_some();
+    let (yes, with_ai) = (flag("--yes"), flag("--ai"));
     let now = args.iter().position(|a| a == "--now").map(|i| args.remove(i)).is_some();
     let confirm_within = (!now).then_some(300);
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let request = match words[..] {
         ["status"] => Request::Status,
-        ["incidents"] | ["show", _] => Request::Incidents,
-        ["learned"] => Request::Learned,
+        ["incidents"] | ["show" | "explain", _] => Request::Incidents,
+        ["learned"] | ["suggest"] => Request::Learned,
         ["mode", m] => {
             let mode: Mode = serde_json::from_value(m.into()).context("the modes are learn, guard, enforce and isolate")?;
             Request::Mode {
@@ -129,12 +145,14 @@ fn main() -> Result<()> {
         Response::Status(s) => status(&s),
         Response::Incidents(list) => match words[..] {
             ["show", id] => show(list.iter().find(|i| i.id == id).context("no incident with that ID")?),
+            ["explain", id] => ai::explain(list.iter().find(|i| i.id == id).context("no incident with that ID")?, yes)?,
             _ if list.is_empty() => println!("No incidents."),
             _ => list
                 .iter()
                 .for_each(|i| println!("{:<9} {:<16} {:<18} {}", level(i), i.id, exposure(i), i.title)),
         },
         Response::Learned(list) if list.is_empty() => println!("Nothing yet. Every connection so far has a rule."),
+        Response::Learned(list) if words[..] == ["suggest"] => suggest::print(&list, with_ai, yes)?,
         Response::Learned(list) => list.iter().for_each(|l| println!("{:>7}  {}  ->  {}", l.count, l.program, l.dest)),
         Response::Done(text) => println!("{text}"),
         Response::Error(e) => bail!(e),

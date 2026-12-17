@@ -89,7 +89,9 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <tr><td>S10</td><td>Fake alert leads to a phishing page</td><td>Alerts contain no login links; tell users to open the app</td></tr>
 <tr><td>S11</td><td>Bad rule takes a server offline</td><td>Automatic 5-minute rollback, protected management access, local recovery command</td></tr>
 <tr><td>S12</td><td>Too many prompts teach users to click Allow</td><td>Learn first, group prompts, measure prompts per day. Target: under 3 after week one.</td></tr>
-<tr><td>S13</td><td>Compromised dependency in our own build</td><td>Locked versions, <code>cargo-deny</code>, few dependencies in the agent, release keys never in general CI</td></tr></table></div>
+<tr><td>S13</td><td>Compromised dependency in our own build</td><td>Locked versions, <code>cargo-deny</code>, few dependencies in the agent, release keys never in general CI</td></tr>
+<tr><td>S14</td><td>Names chosen by an attacker mislead the AI</td><td>Sent as data, no tools, fixed answer format, links removed, always labelled as AI. It can switch a suggested rule off, never on.</td></tr>
+<tr><td>S15</td><td>Another user's lockfile tricks the package check, which runs as root</td><td>Links and pipes refused, size limits, file contents never shown in errors, at most 20 alerts a day</td></tr></table></div>
 <div class="note w"><p><b>S1 and S13 matter most.</b> The December incidents reported at HashiCorp and Redis involved exposure of signing credentials through CI. Sluice's release signing must be separate from its everyday GitHub workflows.</p></div>
 
 <h2 id="walkthroughs">Walkthroughs</h2>
@@ -126,6 +128,7 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <tr><td>100,000 junk events during a secret read</td><td>Secret read kept; any loss counted</td><td>S5</td></tr>
 <tr><td>Normal user edits rules or kills the agent</td><td>Denied and logged</td><td>S2, S4</td></tr>
 <tr><td>Agent crashes in Enforce mode</td><td>Linux and Windows rules remain; macOS behaviour documented</td><td>S4</td></tr>
+<tr><td>AI provider returns a hostile answer</td><td>Links removed; nothing is sent without a yes; helper refuses to run as root</td><td>S14</td></tr>
 <tr><td>Bad server rule applied, not confirmed</td><td>Old rules return after 5 minutes</td><td>S11</td></tr></table></div>
 
 <h2 id="open">Still unproven</h2>
@@ -143,7 +146,9 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <li>Connections and packet sockets opened before Sluice first started aren't controlled. Open packet sockets are reported in <code>sluice status</code>.</li>
 <li>Log shippers that read a marked service's log may be blocked in Guard mode unless their destination has a rule.</li>
 <li>x86 kernels are untested.</li>
-<li>A newly created secret file isn't watched for up to 5 seconds.</li></ul>
+<li>A newly created secret file isn't watched for up to 5 seconds.</li>
+<li>The AI can still be wrong or talked into a misleading explanation. The recorded facts are always shown above it.</li>
+<li>The package check knows only what is in lockfiles and public lists, so a new malicious package is missed until someone reports it.</li></ul>
 
 <p>Sources: <a href="https://socket.dev/blog/bex-compromise">Socket on Bex</a>, <a href="https://orca.security/resources/blog/hashicorp-github-breach-reportedly-exposes-production-signing-keys-threatening-terraform-and-vault-supply-chain/">Orca on HashiCorp</a>, <a href="https://aviatrix.ai/threat-research-center/two-redis-engineers-github-accounts-hijacked-linux-package-signing-key-2026/">Aviatrix on Redis</a>. These are vendor reports and some details may change.</p>
 </main></div></body></html>

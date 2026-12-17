@@ -1,0 +1,16 @@
+[Unit]
+Description=Sluice check for malicious packages
+After=network-online.target sluiced.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/sluice packages --daily
+CacheDirectory=sluice
+CacheDirectoryMode=0700
+Nice=10
+IOSchedulingClass=idle
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+NoNewPrivileges=yes
