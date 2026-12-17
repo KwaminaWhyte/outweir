@@ -9,7 +9,7 @@ use futures::{
     StreamExt,
     channel::mpsc::{UnboundedSender, unbounded},
 };
-use gpui::{AppContext, Context, Entity, Subscription, SystemNotification, Window};
+use gpui::{App, AppContext, Context, Entity, Subscription, SystemNotification, Window};
 use gpui_component::{
     WindowExt,
     button::ButtonVariant,
@@ -56,6 +56,16 @@ pub type Row = (String, String, String);
 
 pub fn row_of(l: &Learned) -> Row {
     (l.program.clone(), l.place.clone(), l.dest.clone())
+}
+
+/// A popup that isn't about an incident.
+pub fn popup(cx: &App, title: &'static str, body: &'static str) {
+    cx.show_system_notification(SystemNotification {
+        tag: "hello".into(),
+        title: title.into(),
+        body: body.into(),
+        actions: vec![],
+    });
 }
 
 /// Critical, and nobody has dealt with it yet.
@@ -388,12 +398,7 @@ impl Sluice {
                 self.connect(Target::Ssh(host));
                 // macOS asks for permission at the first popup, and that must not cost a real alert.
                 if known.is_empty() {
-                    cx.show_system_notification(SystemNotification {
-                        tag: "welcome".into(),
-                        title: "Sluice is watching".into(),
-                        body: "Critical incidents will pop up here.".into(),
-                        actions: vec![],
-                    });
+                    popup(cx, "Sluice is watching", "Critical incidents will pop up here.");
                 }
                 self.host_error = None;
                 self.save();

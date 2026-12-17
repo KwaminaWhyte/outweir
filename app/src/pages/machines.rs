@@ -10,7 +10,7 @@ use sluice_model::Mode;
 
 use super::mode_name;
 use crate::{
-    app::Sluice,
+    app::{Sluice, popup},
     kit::{READ, ROUND, SMALL, Tokens, Tone, code, col, heading, page_body, page_head, panel, quiet, row, tag},
 };
 
@@ -114,6 +114,23 @@ impl Sluice {
                                     })),
                             )
                         }),
+                )
+                .child(
+                    col()
+                        .max_w(px(READ))
+                        .gap_3()
+                        .child(heading("Popups on this computer"))
+                        .child(quiet("Critical incidents pop up while Sluice is running. Send a test to be sure: if nothing appears, they are switched off in your system settings.", t))
+                        .child(
+                            row()
+                                .gap_2()
+                                .child(Button::new("test-popup").label("Send a test popup").on_click(|_, _, cx| popup(cx, "This is a test", "Critical incidents will look like this.")))
+                                .when(cfg!(target_os = "macos"), |r| {
+                                    r.child(Button::new("popup-settings").label("Open notification settings").on_click(|_, _, cx| {
+                                        cx.open_url("x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.addens.sluice");
+                                    }))
+                                }),
+                        ),
                 )
                 .child(
                     col()

@@ -26,5 +26,5 @@ def draw(size, background, gate, water):
 
 draw(4096, "#0b6e66", "#ffffff", "#5cc4b8").resize((1024, 1024), Image.LANCZOS).save(sys.argv[1])
 # macOS recolours this one, so only its shape matters. 44 pixels square, raw.
-tray = draw(4096, None, "#000000", "#000000").crop((912, 912, 3184, 3184)).resize((44, 44), Image.LANCZOS)
+tray = draw(4096, None, "#000000", "#000000").crop((712, 712, 3384, 3384)).resize((44, 44), Image.LANCZOS)
 open(sys.argv[2], "wb").write(tray.tobytes())
