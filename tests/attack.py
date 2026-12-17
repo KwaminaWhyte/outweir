@@ -647,6 +647,17 @@ check("packages: a malicious package is a critical alert", until(lambda: any(h[1
 ask({"malicious_package": bad})
 time.sleep(2)
 check("packages: finding it again tomorrow doesn't alert again", len(hooks) == had + 1 and len([i for i in incidents() if i["id"].startswith("pkg-")]) == 1)
+hole = {"name": "openssl", "version": "3.0.13-1", "fixed": "3.0.15-1", "notice": "DSA-1-1"}
+old = lambda: [i for i in incidents() if i["id"].startswith("sys-")]
+had = len(hooks)
+ask({"exploited_packages": [hole, {**hole, "name": "bash"}]})
+check("packages: outdated system packages with exploited holes are warnings", until(lambda: len(hooks) == had + 2) and {i["severity"] for i in old()} == {"warning"} and any("openssl" in i["title"] and "3.0.15-1" in i["advice"][0] for i in old()), str(old()))
+ask({"exploited_packages": [hole]})
+time.sleep(2)
+check("packages: updating one closes its warning, and the other isn't repeated", len(hooks) == had + 2 and sorted((("bash" in i["title"]), i["resolved"]) for i in old()) == [(False, False), (True, True)], str(old()))
+ask({"resolve": {"id": next(i["id"] for i in old() if not i["resolved"]), "resolved": True}})
+ask({"exploited_packages": [hole]})
+check("packages: a warning someone closed stays closed", all(i["resolved"] for i in old()), str(old()))
 prompts = []
 
 

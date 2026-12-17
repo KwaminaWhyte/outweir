@@ -38,6 +38,9 @@ pub enum Request {
     },
     /// Sent by the daily package check.
     MaliciousPackage(MaliciousPackage),
+    /// Also from the daily check: every system package with a hole attackers are known to use, and an
+    /// update that closes it. The list is complete, so packages no longer on it were updated.
+    ExploitedPackages(Vec<ExploitedPackage>),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -47,6 +50,16 @@ pub struct MaliciousPackage {
     /// The public report, such as `MAL-2025-20690`.
     pub report: String,
     pub files: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ExploitedPackage {
+    pub name: String,
+    pub version: String,
+    /// The version that fixes it.
+    pub fixed: String,
+    /// The distro's notice, such as `USN-9828-1`.
+    pub notice: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -130,7 +130,7 @@ impl Sim {
                 }
                 Response::Done("Done.".into())
             }
-            Request::MaliciousPackage(_) => Response::Done("Recorded.".into()),
+            Request::MaliciousPackage(_) | Request::ExploitedPackages(_) => Response::Done("Recorded.".into()),
         })
     }
 }

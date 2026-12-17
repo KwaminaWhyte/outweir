@@ -1,9 +1,12 @@
-//! Checks the packages named in lockfiles against public lists of malicious and vulnerable versions.
+//! Checks the packages named in lockfiles, and the ones the system has installed, against public lists of
+//! malicious and vulnerable versions.
 //! Lists are downloaded whole and matched here, so nobody learns which packages are in use.
 mod advisory;
+mod compare;
 mod database;
 mod download;
 mod lockfile;
+mod system;
 
 use std::{collections::HashSet, path::PathBuf};
 
@@ -11,25 +14,52 @@ use anyhow::Result;
 
 pub use database::Database;
 pub use lockfile::{Lockfile, find, walk};
+pub use system::{Distro, Family, Outdated, System};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Ecosystem {
     Npm,
     PyPI,
     Cargo,
     Composer,
     Go,
+    /// Packages that came with the operating system.
+    System(Distro),
 }
 
 impl Ecosystem {
     /// The name OSV uses.
-    pub fn osv(self) -> &'static str {
+    pub fn osv(&self) -> &'static str {
         match self {
             Self::Npm => "npm",
             Self::PyPI => "PyPI",
             Self::Cargo => "crates.io",
             Self::Composer => "Packagist",
             Self::Go => "Go",
+            Self::System(d) => d.family.osv(),
+        }
+    }
+
+    /// What our own copy is filed under. Only this machine's version of a distro is kept.
+    fn key(&self) -> String {
+        match self {
+            Self::System(d) => format!("{} {}", d.family.osv(), d.version),
+            _ => self.osv().into(),
+        }
+    }
+
+    fn is(&self, ecosystem: &str) -> bool {
+        match self {
+            Self::System(d) => d.is(ecosystem),
+            _ => ecosystem == self.osv(),
+        }
+    }
+
+    /// Whether the record with this ID is worth keeping.
+    fn wants(&self, id: &str) -> bool {
+        match self {
+            Self::System(d) => d.family.notices().iter().any(|p| id.starts_with(p)),
+            _ => true,
         }
     }
 }
@@ -50,6 +80,8 @@ pub enum Level {
     Exploited,
     Critical,
     High,
+    /// The distro sent an update without saying how serious the problem is.
+    Unrated,
     Other,
 }
 

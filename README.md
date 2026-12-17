@@ -31,13 +31,14 @@ sluice resolve ID      # marks it as dealt with; new activity opens it again
 sluice export          # every incident as JSON; names files and keys, never their values
 sluice explain ID      # optional AI help from your own provider; shows what is sent first
 sluice suggest         # turns learned destinations into rules to review
-sluice packages DIR    # known malicious or vulnerable packages; works without the agent
+sluice packages DIR    # known malicious or vulnerable packages in lockfiles; works without the agent
+sluice packages --system  # security updates this machine is missing, the ones attackers already use first
 sluiced unload         # removes every hook
 ```
 
 Stopping the agent doesn't stop protection: the last rules stay active in the kernel until `sluiced unload` or a reboot. Removing the package unloads them.
 
-`sluice-packages.timer` checks packages once a day. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
+`sluice-packages.timer` checks lockfiles and system packages once a day. System packages are checked on Debian, Ubuntu, RHEL, AlmaLinux and Rocky Linux. Fedora isn't in the public lists. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
 
 ## Desktop app
 

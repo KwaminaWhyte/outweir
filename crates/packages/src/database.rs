@@ -10,8 +10,8 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
-    Ecosystem, Level, Package,
-    advisory::{Record, Versions},
+    Distro, Ecosystem, Level, Package,
+    advisory::{Record, Versions, rating},
     download,
 };
 
@@ -32,6 +32,15 @@ pub(crate) struct Advisory {
     pub summary: String,
 }
 
+/// An update that a distro published.
+#[derive(Clone, Debug)]
+pub(crate) struct Fix {
+    pub id: String,
+    pub level: Level,
+    pub summary: String,
+    pub fixed: String,
+}
+
 fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
@@ -47,9 +56,9 @@ fn clean(s: &str) -> String {
 }
 
 /// Replaces one record, or removes it if it was withdrawn. Returns when it last changed.
-fn store(tx: &Connection, eco: Ecosystem, r: Record) -> Result<String> {
+fn store(tx: &Connection, eco: &Ecosystem, r: Record) -> Result<String> {
     tx.prepare_cached("DELETE FROM advisory WHERE id = ?1 AND eco = ?2")?
-        .execute([&r.id, eco.osv()])?;
+        .execute([&r.id, &eco.key()])?;
     if r.withdrawn.is_some() {
         return Ok(r.modified);
     }
@@ -59,16 +68,32 @@ fn store(tx: &Connection, eco: Ecosystem, r: Record) -> Result<String> {
         .and_then(|s| s.severity.as_ref())
         .and_then(|s| s.as_str());
     let summary = clean(r.summary.as_deref().or(r.details.as_deref()).unwrap_or(""));
-    let aliases = serde_json::to_string(&r.aliases)?;
+    let mut aliases = r.aliases;
+    if let Ecosystem::System(_) = eco {
+        aliases.extend(r.upstream);
+    }
+    let aliases = serde_json::to_string(&aliases)?;
     let mut insert = tx.prepare_cached("INSERT INTO advisory VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
     for a in r.affected {
-        let Some(p) = a.package.filter(|p| p.ecosystem == eco.osv()) else {
+        let Some(p) = a.package.filter(|p| eco.is(&p.ecosystem)) else {
             continue;
         };
-        let versions = serde_json::to_string(&a.versions)?;
-        insert.execute(params![eco.osv(), p.name, r.id, aliases, severity.unwrap_or(""), summary, versions])?;
+        let (versions, severity) = match eco {
+            Ecosystem::System(_) => {
+                let fixed: Vec<&str> = a.versions.fixed().collect();
+                (serde_json::to_string(&fixed)?, rating(&summary, a.database_specific.as_ref()))
+            }
+            _ => (serde_json::to_string(&a.versions)?, severity.unwrap_or("")),
+        };
+        insert.execute(params![eco.key(), p.name, r.id, aliases, severity, summary, versions])?;
     }
     Ok(r.modified)
+}
+
+fn skipped(eco: &Ecosystem, unreadable: usize, say: &mut impl FnMut(&str)) {
+    if unreadable > 0 {
+        say(&format!("{unreadable} records in the {} list could not be read", eco.key()));
+    }
 }
 
 /// `mark` is the newest change we have, or the ETag for the exploited list.
@@ -116,9 +141,9 @@ impl Database {
     /// Downloads missing lists, then only what changed. Returns a warning for each list that is out of date.
     pub fn update(&mut self, ecosystems: &[Ecosystem], mut say: impl FnMut(&str)) -> Result<Vec<String>> {
         let mut old = vec![];
-        for eco in [None].into_iter().chain(ecosystems.iter().copied().map(Some)) {
-            let name = eco.map_or(EXPLOITED, Ecosystem::osv);
-            let have = self.source(name)?;
+        for eco in [None].into_iter().chain(ecosystems.iter().map(Some)) {
+            let name = eco.map_or(EXPLOITED.into(), Ecosystem::key);
+            let have = self.source(&name)?;
             if have.as_ref().is_some_and(|(_, t)| t + FRESH > now()) {
                 continue;
             }
@@ -136,20 +161,22 @@ impl Database {
         Ok(old)
     }
 
-    fn refresh(&mut self, eco: Ecosystem, since: Option<&str>, say: &mut impl FnMut(&str)) -> Result<()> {
+    fn refresh(&mut self, eco: &Ecosystem, since: Option<&str>, say: &mut impl FnMut(&str)) -> Result<()> {
         if let Some(since) = since
             && let Some(new) = download::changed(eco, since)?
         {
             return self.apply(eco, new, since);
         }
-        say(&format!("Downloading the {} list. Later updates are small.", eco.osv()));
+        say(&format!("Downloading the {} list. Later updates are small.", eco.key()));
+        if let Ecosystem::System(_) = eco {
+            // Most of these lists is records we don't want: 940 of Ubuntu's 970 MB.
+            let unreadable = self.load(eco, download::Remote::open(&download::full_list(eco))?)?;
+            skipped(eco, unreadable, say);
+            return Ok(());
+        }
         let temp = self.folder.join(format!("download-{}.tmp", std::process::id()));
         let done = match download::file(&download::full_list(eco), None, &temp) {
-            Ok(Some((file, _))) => self.load(eco, file).map(|unreadable| {
-                if unreadable > 0 {
-                    say(&format!("{unreadable} records in the {} list could not be read", eco.osv()));
-                }
-            }),
+            Ok(Some((file, _))) => self.load(eco, file).map(|unreadable| skipped(eco, unreadable, say)),
             Ok(None) => Ok(()),
             Err(e) => Err(e),
         };
@@ -168,23 +195,26 @@ impl Database {
         done
     }
 
-    fn apply(&mut self, eco: Ecosystem, new: download::Changes, since: &str) -> Result<()> {
+    fn apply(&mut self, eco: &Ecosystem, new: download::Changes, since: &str) -> Result<()> {
         let tx = self.sql.transaction()?;
         let mut newest = since.to_string();
         for r in new.records {
             newest = newest.max(store(&tx, eco, r)?);
         }
-        checked(&tx, eco.osv(), if new.complete { &newest } else { since })?;
+        checked(&tx, &eco.key(), if new.complete { &newest } else { since })?;
         Ok(tx.commit()?)
     }
 
-    fn load(&mut self, eco: Ecosystem, file: impl Read + Seek) -> Result<usize> {
+    fn load(&mut self, eco: &Ecosystem, file: impl Read + Seek) -> Result<usize> {
         let mut zip = zip::ZipArchive::new(file).context("the download is damaged")?;
         // One transaction, so a failure leaves the old list in place.
         let tx = self.sql.transaction()?;
-        tx.execute("DELETE FROM advisory WHERE eco = ?1", [eco.osv()])?;
+        tx.execute("DELETE FROM advisory WHERE eco = ?1", [eco.key()])?;
         let (mut newest, mut unreadable) = (String::new(), 0);
         for i in 0..zip.len() {
+            if !zip.name_for_index(i).is_some_and(|n| n.is_ok_and(|n| eco.wants(&n))) {
+                continue;
+            }
             let mut text = String::new();
             zip.by_index(i)?.take(download::MAX_RECORD).read_to_string(&mut text)?;
             // One odd record must not hide the rest.
@@ -193,8 +223,10 @@ impl Database {
                 Err(_) => unreadable += 1,
             }
         }
-        ensure!(!newest.is_empty(), "the {} list is empty", eco.osv());
-        checked(&tx, eco.osv(), &newest)?;
+        // A release too new to be listed must not look as if nothing is wrong with it.
+        let any = tx.prepare("SELECT 1 FROM advisory WHERE eco = ?1")?.exists([eco.key()])?;
+        ensure!(!newest.is_empty() && any, "the {} list is empty", eco.key());
+        checked(&tx, &eco.key(), &newest)?;
         tx.commit()?;
         Ok(unreadable)
     }
@@ -218,7 +250,7 @@ impl Database {
         let mut q = self
             .sql
             .prepare_cached("SELECT id, aliases, severity, summary, versions FROM advisory WHERE eco = ?1 AND name = ?2")?;
-        let rows = q.query_map([p.ecosystem.osv(), &p.name], |r| {
+        let rows = q.query_map([&p.ecosystem.key(), &p.name], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -235,23 +267,53 @@ impl Database {
                 continue;
             }
             let aliases: Vec<String> = serde_json::from_str(&aliases)?;
-            let level = if id.starts_with("MAL-") || aliases.iter().any(|a| a.starts_with("MAL-")) {
-                Level::Malicious
-            } else if self.exploited(&id, &aliases)? {
-                Level::Exploited
-            } else {
-                match severity.as_str() {
-                    "CRITICAL" => Level::Critical,
-                    "HIGH" => Level::High,
-                    _ => Level::Other,
-                }
-            };
+            let level = self.level(&id, &aliases, &severity)?;
             out.push(Advisory {
                 id,
                 aliases,
                 level,
                 summary,
             });
+        }
+        Ok(out)
+    }
+
+    fn level(&self, id: &str, aliases: &[String], severity: &str) -> Result<Level> {
+        Ok(if id.starts_with("MAL-") || aliases.iter().any(|a| a.starts_with("MAL-")) {
+            Level::Malicious
+        } else if self.exploited(id, aliases)? {
+            Level::Exploited
+        } else {
+            match severity {
+                "CRITICAL" => Level::Critical,
+                "HIGH" => Level::High,
+                _ => Level::Other,
+            }
+        })
+    }
+
+    /// Every update the distro published for one package, installed or not.
+    pub(crate) fn fixes(&self, distro: &Distro, name: &str) -> Result<Vec<Fix>> {
+        let mut q = self
+            .sql
+            .prepare_cached("SELECT id, aliases, severity, summary, versions FROM advisory WHERE eco = ?1 AND name = ?2")?;
+        let mut rows = q.query([&Ecosystem::System(distro.clone()).key(), name])?;
+        let mut out = vec![];
+        while let Some(r) = rows.next()? {
+            let (id, severity): (String, String) = (r.get(0)?, r.get(2)?);
+            let aliases: Vec<String> = serde_json::from_str(&r.get::<_, String>(1)?)?;
+            let fixed: Vec<String> = serde_json::from_str(&r.get::<_, String>(4)?)?;
+            let level = match self.level(&id, &aliases, &severity)? {
+                Level::Other if severity.is_empty() => Level::Unrated,
+                l => l,
+            };
+            let summary: String = r.get(3)?;
+            out.extend(fixed.into_iter().map(|fixed| Fix {
+                id: id.clone(),
+                level,
+                summary: summary.clone(),
+                fixed,
+            }));
         }
         Ok(out)
     }
@@ -281,7 +343,7 @@ mod tests {
         }
         let mut d = Database::setup(Connection::open_in_memory()?, Path::new("/nowhere"))?;
         d.load_exploited(Cursor::new(r#"{"vulnerabilities":[{"cveID":"CVE-1"}]}"#), "")?;
-        d.load(Ecosystem::Npm, z.finish()?)?;
+        d.load(&Ecosystem::Npm, z.finish()?)?;
         Ok(d)
     }
 
@@ -332,13 +394,13 @@ mod tests {
             records: new,
             complete: true,
         };
-        d.apply(Ecosystem::Npm, new, "2025-01-01T00:00:00Z").unwrap();
+        d.apply(&Ecosystem::Npm, new, "2025-01-01T00:00:00Z").unwrap();
         assert_eq!(d.source("npm").unwrap().unwrap().0, "2026-01-01T00:00:00Z");
         let late = download::Changes {
             records: vec![],
             complete: false,
         };
-        d.apply(Ecosystem::Npm, late, "2025-01-01T00:00:00Z").unwrap();
+        d.apply(&Ecosystem::Npm, late, "2025-01-01T00:00:00Z").unwrap();
         assert_eq!(d.source("npm").unwrap().unwrap().0, "2025-01-01T00:00:00Z", "asks again");
         let hits = |name: &str| {
             let p = Package {
@@ -354,14 +416,60 @@ mod tests {
     #[test]
     fn a_bad_download_keeps_the_old_list() {
         let mut d = database(&[&record("MAL-1", "", "evil", "")]).unwrap();
-        assert!(d.load(Ecosystem::Npm, Cursor::new(b"oops".to_vec())).is_err());
+        assert!(d.load(&Ecosystem::Npm, Cursor::new(b"oops".to_vec())).is_err());
         let empty = zip::ZipWriter::new(Cursor::new(vec![])).finish().unwrap();
-        assert!(d.load(Ecosystem::Npm, empty).is_err());
+        assert!(d.load(&Ecosystem::Npm, empty).is_err());
         let p = Package {
             ecosystem: Ecosystem::Npm,
             name: "evil".into(),
             version: "1.0.0".into(),
         };
         assert_eq!(d.advisories(&p).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn finds_system_updates() {
+        use crate::{Family, System};
+        let notice = |id: &str, cve: &str, name: &str, fixed: &str, eco: &str| {
+            format!(
+                r#"{{"id":"{id}","modified":"2026-01-01T00:00:00Z","upstream":["{cve}"],"summary":"{name} - security update","affected":[{{"package":{{"name":"{name}","ecosystem":"{eco}"}},"ranges":[{{"type":"ECOSYSTEM","events":[{{"introduced":"0"}},{{"fixed":"{fixed}"}}]}}],"versions":["1"]}}]}}"#
+            )
+        };
+        let records = [
+            ("DSA-1-1", notice("DSA-1-1", "CVE-1", "openssl", "3.0.15-1", "Debian:13")),
+            ("DSA-2-1", notice("DSA-2-1", "CVE-2", "openssl", "3.0.16-1", "Debian:13")),
+            ("DSA-3-1", notice("DSA-3-1", "CVE-2", "bash", "5.2-1", "Debian:13")),
+            ("DSA-4-1", notice("DSA-4-1", "CVE-2", "curl", "9", "Debian:12")),
+            ("DEBIAN-CVE-5", notice("DEBIAN-CVE-5", "CVE-2", "curl", "9", "Debian:13")),
+            ("DLA-6-1", notice("DLA-6-1", "CVE-2", "zlib", "2", "Debian:13")),
+        ];
+        let mut z = zip::ZipWriter::new(Cursor::new(vec![]));
+        for (id, r) in &records {
+            z.start_file(format!("{id}.json"), zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(r.as_bytes()).unwrap();
+        }
+        let mut d = database(&[&record("MAL-1", "", "openssl", "")]).unwrap();
+        let distro = Distro {
+            family: Family::Debian,
+            version: "13".into(),
+        };
+        d.load(&Ecosystem::System(distro.clone()), z.finish().unwrap()).unwrap();
+        let status = ["openssl 3.0.14-1", "bash 5.2-1", "curl 8", "zlib 1"].map(|p| {
+            let (name, version) = p.split_once(' ').unwrap();
+            format!("Package: {name}\nStatus: install ok installed\nVersion: {version}\n")
+        });
+        let found = System::from_dpkg(distro, &status.join("\n")).check(&d).unwrap();
+        let short: Vec<_> = found
+            .iter()
+            .map(|o| (o.level, o.name.as_str(), o.fixed.as_str(), o.notices.join(" ")))
+            .collect();
+        assert_eq!(
+            short,
+            [
+                (Level::Exploited, "openssl", "3.0.16-1", "DSA-1-1 DSA-2-1".to_string()),
+                (Level::Unrated, "zlib", "2", "DLA-6-1".to_string()),
+            ]
+        );
     }
 }

@@ -8,6 +8,9 @@ pub(crate) struct Record {
     pub modified: String,
     #[serde(default)]
     pub aliases: Vec<String>,
+    /// The CVEs that a distro's notice covers.
+    #[serde(default)]
+    pub upstream: Vec<String>,
     #[serde(default)]
     pub summary: Option<String>,
     #[serde(default)]
@@ -30,6 +33,8 @@ pub(crate) struct Specific {
 pub(crate) struct Affected {
     #[serde(default)]
     pub package: Option<Named>,
+    #[serde(default)]
+    pub database_specific: Option<serde_json::Value>,
     #[serde(flatten)]
     pub versions: Versions,
 }
@@ -64,6 +69,35 @@ pub(crate) struct Event {
     pub fixed: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_affected: Option<String>,
+}
+
+/// How serious a distro says its notice is, in OSV's words. Empty when it doesn't say.
+pub(crate) fn rating(summary: &str, about: Option<&serde_json::Value>) -> &'static str {
+    // Ubuntu rates each CVE.
+    let cves = about.and_then(|a| a["cves_map"]["cves"].as_array()).into_iter().flatten();
+    let scores = cves.filter_map(|c| c["severity"].as_array()).flatten();
+    let own = scores.filter(|s| s["type"] == "Ubuntu").filter_map(|s| s["score"].as_str());
+    // AlmaLinux and Rocky Linux start the title with it.
+    let title = summary.split_once(": ").map(|(word, _)| word);
+    let word = |w: &str| match w.to_ascii_lowercase().as_str() {
+        "critical" => 3,
+        "high" | "important" => 2,
+        "medium" | "moderate" | "low" | "negligible" => 1,
+        _ => 0,
+    };
+    match own.chain(title).map(word).max() {
+        Some(3) => "CRITICAL",
+        Some(2) => "HIGH",
+        Some(1) => "MODERATE",
+        _ => "",
+    }
+}
+
+impl Versions {
+    pub fn fixed(&self) -> impl Iterator<Item = &str> {
+        let events = self.ranges.iter().flatten().flat_map(|r| &r.events);
+        events.filter_map(|e| e.fixed.as_deref())
+    }
 }
 
 /// Accepts `v1.2`, `1.2.3.4` and similar. Extra number parts are dropped.
@@ -129,6 +163,18 @@ mod tests {
 
     fn affected(json: &str) -> Versions {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn ratings_come_from_the_distro() {
+        let ubuntu = serde_json::json!({"cves_map": {"cves": [
+            {"severity": [{"type": "CVSS_V3", "score": "CVSS:3.1/AV:N"}, {"type": "Ubuntu", "score": "low"}]},
+            {"severity": [{"type": "Ubuntu", "score": "high"}]}]}});
+        assert_eq!(rating("redis vulnerabilities", Some(&ubuntu)), "HIGH");
+        assert_eq!(rating("Moderate: kernel security update", None), "MODERATE");
+        assert_eq!(rating("Critical: openssl security update", None), "CRITICAL");
+        assert_eq!(rating("dropbear - security update", None), "");
+        assert_eq!(rating("Red Hat Security Advisory: nodejs:20 security update", None), "");
     }
 
     #[test]

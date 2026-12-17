@@ -171,14 +171,15 @@ action = "allow"</code></pre>
 <li>The desktop app warns when a paired server stops responding. It can only do so while it is running.</li></ul>
 
 <h2 id="packages">Package checks</h2>
-<p><span class="t o">Working</span> Many thefts start with a malicious package. <code>sluice packages</code> compares the versions in lockfiles with public databases, and a timer does the same once a day. It reads npm, yarn, pnpm, bun, Cargo, Composer, Python and Go files. Still to do: installed system packages, and saying which package an incident probably came from.</p>
+<p><span class="t o">Working</span> Many thefts start with a malicious package. <code>sluice packages</code> compares the versions in lockfiles with public databases, and a timer does the same once a day. It reads npm, yarn, pnpm, bun, Cargo, Composer, Python and Go files. An incident names the package it probably came from.</p>
+<p><code>sluice packages --system</code> checks what the operating system installed, on Debian, Ubuntu, RHEL, AlmaLinux and Rocky Linux. It uses each distro's own security notices, so everything it lists has an update to install. Holes that attackers are known to use come first. On 17 December 2026 its results matched <code>apt</code> and <code>dnf</code> on Debian 12 and 13, Ubuntu 24.04 and AlmaLinux 10.</p>
 <div class="tw"><table><tr><th>Source</th><th>What it adds</th></tr>
 <tr><td><a href="https://osv.dev">OSV</a></td><td>Main source. Free, covers npm, PyPI, crates.io, Go, Maven, Linux distros and more, and can be downloaded.</td></tr>
 <tr><td><a href="https://github.com/ossf/malicious-packages">OpenSSF Malicious Packages</a></td><td>Packages built to steal, not just packages with bugs. Published in OSV's format. The best match for Sluice.</td></tr>
 <tr><td><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog">CISA KEV</a></td><td>1,850 vulnerabilities known to be used in real attacks. Used to rank warnings.</td></tr>
 <tr><td><a href="https://www.first.org/epss/">EPSS</a></td><td>Daily score for how likely a vulnerability is to be exploited. Not used yet.</td></tr></table></div>
-<ul><li>Lists are downloaded and matched on the machine, so package names aren't sent anywhere. Sizes on 17 December 2026: npm 225 MB, PyPI 39 MB, crates.io 4 MB. Only the ecosystems in use are fetched. After the first download, only changed records are. A copy less than an hour old is used as it is.</li>
-<li>A known malicious package raises an alert. An ordinary vulnerability goes in a list, so alerts stay rare.</li>
+<ul><li>Lists are downloaded and matched on the machine, so package names aren't sent anywhere. Sizes on 17 December 2026: npm 225 MB, PyPI 39 MB, crates.io 4 MB, and about 30 MB read out of Ubuntu's 970 MB. Only the ecosystems in use are fetched. After the first download, only changed records are. A copy less than an hour old is used as it is.</li>
+<li>A known malicious package raises a critical alert. An outdated system package with a hole that attackers are known to use raises one warning, which closes by itself after the update. An ordinary vulnerability goes in a list, so alerts stay rare.</li>
 <li>No list knows a new attack on its first day. Blocking by behaviour stays the main protection.</li></ul>
 
 <h2 id="ai">AI help</h2>

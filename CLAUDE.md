@@ -29,4 +29,5 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - A UDP `connect` sends nothing; C libraries use it to choose addresses. Never refuse it, judge the send.
 - The agent needs the host's PID namespace. In containers, pass `--pid=host`.
 - `raw.rs` and `sluice.bpf.c` share struct layouts. Change both together.
+- OSV's per-release files (`Debian:13/all.zip`, `Ubuntu:24.04:LTS/all.zip`) look right but stopped updating in October 2024. Use the whole-distro ones.
 - Old hooks stay attached while a new agent starts, so state both must agree on belongs in a pinned (`KEPT`) map.

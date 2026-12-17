@@ -30,6 +30,7 @@ sluice config              Show the config in use
 sluice confirm             Keep the last change
 sluice undo                Go back
 sluice packages [DIR]      Look for malicious and vulnerable packages. Needs no agent.
+                           --system checks what apt or dnf installed instead
                            --all lists minor problems too
 
 Changes undo themselves after 5 minutes unless confirmed. --now skips that.

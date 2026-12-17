@@ -99,7 +99,7 @@ fn load(path: &Path, ecosystem: Ecosystem, read: Reader) -> Result<Vec<Package>>
         .map_err(|_| anyhow::anyhow!("not in the expected format"))?
         .into_iter()
         .map(|(name, version)| Package {
-            ecosystem,
+            ecosystem: ecosystem.clone(),
             name: if ecosystem == Ecosystem::PyPI { python_name(&name) } else { name },
             version,
         })

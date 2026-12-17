@@ -2,10 +2,10 @@
 use std::path::{Path, PathBuf};
 
 use crate::CONFIG;
-use anyhow::{Context, Result, bail};
-use sluice_packages::{Database, Ecosystem, Finding, Level, check, find};
+use anyhow::{Context, Result, bail, ensure};
+use sluice_packages::{Database, Ecosystem, Finding, Level, Outdated, System, check, find};
 use sluice_policy::Config;
-use sluice_protocol::{MaliciousPackage, Request, Response};
+use sluice_protocol::{ExploitedPackage, MaliciousPackage, Request, Response};
 
 /// One hostile lockfile could name every malicious package there is.
 const MOST_REPORTS: usize = 20;
@@ -30,6 +30,7 @@ fn level(l: Level) -> &'static str {
         Level::Exploited => "EXPLOITED",
         Level::Critical => "critical",
         Level::High => "high",
+        Level::Unrated => "update",
         Level::Other => "minor",
     }
 }
@@ -43,43 +44,23 @@ fn plain(p: &Path) -> String {
     p.to_string_lossy().chars().filter(|c| !c.is_control()).collect()
 }
 
-fn report(f: &Finding) -> Result<()> {
-    let request = Request::MaliciousPackage(MaliciousPackage {
-        package: label(f),
-        report: f.id.clone(),
-        files: f.files.iter().map(|p| plain(p)).collect(),
-    });
-    match crate::call(&request)? {
+fn tell(request: &Request) -> Result<()> {
+    match crate::call(request)? {
         Response::Error(e) => bail!(e),
         _ => Ok(()),
     }
 }
 
-pub fn run(args: &[String]) -> Result<()> {
-    let (mut all, mut daily, mut dirs) = (false, false, vec![]);
-    for a in args {
-        match a.as_str() {
-            "--all" => all = true,
-            // Used by the timer: searches the folders in the config and tells the agent.
-            "--daily" => daily = true,
-            other if other.starts_with('-') => bail!("unknown option {other}"),
-            dir => dirs.push(PathBuf::from(dir)),
-        }
-    }
-    if daily {
-        let text = std::fs::read_to_string(CONFIG).with_context(|| format!("cannot read {CONFIG}"))?;
-        dirs.extend(Config::parse(&text)?.package_paths.into_iter().filter(|d| d.exists()));
-    } else if dirs.is_empty() {
-        dirs.push(".".into());
-    }
+/// Prints every problem, and returns the ones the agent should hear about.
+fn lockfiles(dirs: &[PathBuf], all: bool) -> Result<Vec<MaliciousPackage>> {
     let (mut locks, mut problems) = (vec![], vec![]);
-    for d in &dirs {
-        anyhow::ensure!(d.is_dir(), "{} is not a folder", d.display());
+    for d in dirs {
+        ensure!(d.is_dir(), "{} is not a folder", d.display());
         let (found, bad) = find(d);
         locks.extend(found);
         problems.extend(bad);
     }
-    let mut ecosystems: Vec<Ecosystem> = locks.iter().flat_map(|l| &l.packages).map(|p| p.ecosystem).collect();
+    let mut ecosystems: Vec<Ecosystem> = locks.iter().flat_map(|l| &l.packages).map(|p| p.ecosystem.clone()).collect();
     ecosystems.sort_unstable();
     ecosystems.dedup();
     let mut findings = vec![];
@@ -101,20 +82,102 @@ pub fn run(args: &[String]) -> Result<()> {
             println!("           and {} more files", f.files.len() - 3);
         }
     }
-    let hidden = findings.len() - findings.iter().filter(shown).count();
     let total: usize = locks.iter().map(|l| l.packages.len()).sum();
     println!("\nChecked {total} packages in {} lockfiles.", locks.len());
-    if hidden > 0 {
-        println!("{hidden} minor problems not shown. Use --all to see them.");
+    hidden(findings.len() - findings.iter().filter(shown).count());
+    let bad = findings.iter().filter(|f| f.level == Level::Malicious);
+    Ok(bad
+        .map(|f| MaliciousPackage {
+            package: label(f),
+            report: f.id.clone(),
+            files: f.files.iter().map(|p| plain(p)).collect(),
+        })
+        .collect())
+}
+
+fn hidden(count: usize) {
+    if count > 0 {
+        println!("{count} minor problems not shown. Use --all to see them.");
     }
-    let bad: Vec<&Finding> = findings.iter().filter(|f| f.level == Level::Malicious).collect();
-    if daily {
+}
+
+/// The same for what the operating system installed.
+fn system(system: &System, all: bool) -> Result<Vec<ExploitedPackage>> {
+    let mut db = Database::open(&cache()?)?;
+    for p in db.update(&[system.ecosystem()], |s| eprintln!("{s}"))? {
+        eprintln!("Skipped   {p}");
+    }
+    let found = system.check(&db)?;
+    let shown = |o: &&Outdated| all || o.level <= Level::Unrated;
+    for o in found.iter().filter(shown) {
+        println!("{:<9}  {} {}, fixed in {}", level(o.level), o.name, o.version, o.fixed);
+        let more = match o.notices.len() {
+            0 | 1 => String::new(),
+            n => format!(", and {} more", n - 1),
+        };
+        let first = o.notices.first().map_or("", String::as_str);
+        println!("           {} ({first}{more})", o.summary);
+    }
+    println!(
+        "\nChecked {} system packages. {} have a security update to install.",
+        system.count(),
+        found.len()
+    );
+    hidden(found.len() - found.iter().filter(shown).count());
+    let bad = found.into_iter().filter(|o| o.level == Level::Exploited);
+    Ok(bad
+        .map(|o| ExploitedPackage {
+            notice: o.notices.into_iter().next().unwrap_or_default(),
+            name: o.name,
+            version: o.version,
+            fixed: o.fixed,
+        })
+        .collect())
+}
+
+/// Used by the timer: checks the folders in the config and the system, and tells the agent.
+fn daily() -> Result<()> {
+    let text = std::fs::read_to_string(CONFIG).with_context(|| format!("cannot read {CONFIG}"))?;
+    let dirs: Vec<PathBuf> = Config::parse(&text)?.package_paths.into_iter().filter(|d| d.exists()).collect();
+    // One failing must not stop the other.
+    let files = lockfiles(&dirs, false).and_then(|bad| {
         if bad.len() > MOST_REPORTS {
             eprintln!("Only the first {MOST_REPORTS} of {} malicious packages are reported.", bad.len());
         }
-        return bad.into_iter().take(MOST_REPORTS).try_for_each(report);
+        bad.into_iter()
+            .take(MOST_REPORTS)
+            .try_for_each(|p| tell(&Request::MaliciousPackage(p)))
+    });
+    match System::read() {
+        Ok(s) => system(&s, false).and_then(|bad| tell(&Request::ExploitedPackages(bad)))?,
+        Err(e) => eprintln!("Skipped   system packages: {e:#}"),
     }
-    if !bad.is_empty() {
+    files
+}
+
+pub fn run(args: &[String]) -> Result<()> {
+    let (mut all, mut whole_system, mut dirs) = (false, false, vec![]);
+    for a in args {
+        match a.as_str() {
+            "--all" => all = true,
+            "--system" => whole_system = true,
+            "--daily" => return daily(),
+            other if other.starts_with('-') => bail!("unknown option {other}"),
+            dir => dirs.push(PathBuf::from(dir)),
+        }
+    }
+    if whole_system {
+        ensure!(dirs.is_empty(), "--system checks this machine, so it takes no folder");
+        if !system(&System::read()?, all)?.is_empty() {
+            println!("Install the updates marked EXPLOITED first. Attackers already use those holes.");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    if dirs.is_empty() {
+        dirs.push(".".into());
+    }
+    if !lockfiles(&dirs, all)?.is_empty() {
         println!("Malicious packages may already have run. Remove them, then replace every credential they could reach.");
         std::process::exit(1);
     }

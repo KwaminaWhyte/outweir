@@ -1,6 +1,6 @@
 # Roadmap
 
-**About 48% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
+**About 49% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
 
 | Milestone | Share of v1 | Done |
 |---|---|---|
@@ -9,7 +9,7 @@
 | M2 Desktop app | 20% | 80% |
 | M3 macOS protection | 15% | 0% |
 | M4 Windows protection | 15% | 0% |
-| M5 AI help, package checks and release | 15% | 35% |
+| M5 AI help, package checks and release | 15% | 40% |
 
 A milestone is done when its evidence exists, not on a date. Details are in the [specification](docs/spec-v1.html).
 
@@ -65,7 +65,8 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Package checks: warn about known malicious or vulnerable packages, using [OSV](https://osv.dev)
 - [x] AI help: explain incidents and comment on suggested rules, using the user's own provider or a local model
 - [x] Say which package an incident probably came from (npm, Python, Ruby, Rust)
-- [ ] Check installed system packages, not only lockfiles
+- [x] Check installed system packages on Debian, Ubuntu, RHEL, AlmaLinux and Rocky Linux
+- [ ] Check installed system packages on Fedora, which the public lists leave out
 - [ ] SMS through the user's own provider
 - [x] Incident export
 - [ ] Signed updates

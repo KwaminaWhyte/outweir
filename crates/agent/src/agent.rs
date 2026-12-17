@@ -16,7 +16,7 @@ use sluice_correlate::{Engine, Uploads};
 use sluice_dns::{Names, Source, Tunnels};
 use sluice_model::{Dest, Event, Incident, Kind, Mode, Severity, suspect};
 use sluice_policy::{Alerts, Config, suggest};
-use sluice_protocol::{Learned, MaliciousPackage, Request, Response, Status};
+use sluice_protocol::{ExploitedPackage, Learned, MaliciousPackage, Request, Response, Status};
 use sluice_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
 use sluice_store::{Seen, Store};
 
@@ -34,6 +34,8 @@ const COUNT_UPLOADS: Duration = Duration::from_secs(10);
 const SETTLE: Duration = Duration::from_millis(100);
 /// Keeps one reply to a size the other side accepts.
 const MAX_EXPORT: u32 = 5000;
+/// Starts the ID of a warning about an outdated system package.
+const OUTDATED: &str = "sys-";
 const MAX_SEEN: usize = 10_000;
 
 #[derive(Clone)]
@@ -501,6 +503,50 @@ impl Agent {
         self.record(&incident, fresh)
     }
 
+    /// One warning for each outdated package, closed again once it has been updated.
+    fn on_outdated(&self, list: &[ExploitedPackage]) -> Result<()> {
+        let mut open = vec![];
+        for p in list {
+            let mut h = DefaultHasher::new();
+            (&p.name, &p.version).hash(&mut h);
+            let id = format!("{OUTDATED}{:012x}", h.finish() >> 16);
+            open.push(id.clone());
+            // Someone may have decided to live with it, so a known one is left as it is.
+            if self.store.incident(&id)?.is_some() {
+                continue;
+            }
+            let incident = Incident {
+                id,
+                started: now(),
+                updated: now(),
+                severity: Severity::Warning,
+                title: format!("{} has a security hole that attackers are known to use", p.name),
+                programs: vec![],
+                files: vec![],
+                destinations: vec![],
+                bytes_sent: 0,
+                blocked: 0,
+                exposure: None,
+                advice: vec![
+                    format!("Installed: {}. Update to {} or newer.", p.version, p.fixed),
+                    format!("Read more: https://osv.dev/vulnerability/{}", p.notice),
+                    "This doesn't mean the machine was attacked.".into(),
+                ],
+                places: vec![],
+                resolved: false,
+                incomplete: false,
+            };
+            self.record(&incident, true)?;
+        }
+        for mut i in self.store.incidents(MAX_EXPORT)? {
+            if i.id.starts_with(OUTDATED) && !i.resolved && !open.contains(&i.id) {
+                i.resolved = true;
+                self.store.save_incident(&i)?;
+            }
+        }
+        Ok(())
+    }
+
     fn flush(&mut self) -> Result<()> {
         let seen = std::mem::take(&mut self.seen);
         self.store.observe(seen.iter(), now())
@@ -619,6 +665,10 @@ impl Agent {
             Request::Answer { id, allow } => self.answer(&id, allow)?,
             Request::MaliciousPackage(p) => {
                 self.on_package(&p)?;
+                Response::Done("Recorded.".into())
+            }
+            Request::ExploitedPackages(list) => {
+                self.on_outdated(&list)?;
                 Response::Done("Recorded.".into())
             }
             Request::Resolve { id, resolved } => {

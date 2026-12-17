@@ -28,6 +28,8 @@ id=$(sluice incidents | grep -o 'pkg-[0-9a-f]*' | head -1)
 sluice show "$id" | tee /tmp/incident
 grep -q 'flatmap-stream 0.1.1' /tmp/incident
 grep -q /home/ama/package-lock.json /tmp/incident
+# The system's own packages are checked too, except on Fedora, which has no public list.
+journalctl -u sluice-packages --no-pager | grep -E 'Checked [0-9]+ system packages|Skipped +system packages: Fedora'
 systemctl is-active sluice-packages.timer
 # Upgrading keeps the config and leaves the agent running.
 if command -v apt-get >/dev/null; then
