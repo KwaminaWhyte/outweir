@@ -248,6 +248,13 @@ check("guard: that send fails at once, nothing stays queued", "PermissionError" 
 nothing_leaves("guard: child sends on a connection opened by its parent", f"s=socket.create_connection(('{OUT}',{BAD}),2)\npid=os.fork()\nif pid==0:\n {READ} s.sendall(b'x'*100); time.sleep(.3); os._exit(0)\nos.waitpid(pid,0)")
 nothing_leaves("guard: sendfile on an existing connection", f"s=socket.create_connection(('{OUT}',{BAD}),2)\nf=open('{SECRET}','rb'); os.sendfile(s.fileno(),f.fileno(),0,40); time.sleep(.3)")
 nothing_leaves("guard: parent reads, child sends", READ + f"subprocess.run([sys.executable,'-c',{('import socket' + chr(10) + send(BAD))!r}])")
+pkg = f"{T}/shop/node_modules/left-pad2"
+os.makedirs(pkg)
+open(f"{pkg}/postinstall.py", "w").write("import socket,time\n" + READ + "try:\n " + send(BAD).strip() + "\nexcept OSError: pass\ntime.sleep(.3)\n")
+nothing_leaves("guard: an install script started by a relative name", f"subprocess.run([sys.executable,'postinstall.py'],cwd='{pkg}')")
+check("incident: names the package the script came from", until(lambda: any(f"{pkg}/postinstall.py" in p for i in incidents() for p in i["programs"]), 3))
+report = lambda i: subprocess.run([f"{BIN}/sluice", "show", i["id"]], env={"SLUICE_SOCKET": SOCK}, capture_output=True, text=True).stdout
+check("incident: the report lists that package", any("Package   npm left-pad2" in report(i) for i in incidents() if any(pkg in p for p in i["programs"])))
 nothing_leaves("guard: read through a hard link", f"open('{T}/hardlink').read()\n" + send(BAD))
 nothing_leaves("guard: IPv6", READ + send(BAD, "fd77::2"))
 nothing_leaves("guard: UDP without connect", READ + f"socket.socket(2,2).sendto(b'x'*9,('{OUT}',{BAD}))")

@@ -1,4 +1,6 @@
 //! Shared types. No I/O.
+mod package;
+
 use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
@@ -150,6 +152,17 @@ impl Incident {
         }
     }
 
+    /// Installed packages whose files were run, in order. Judged by folder, so it is a lead, not proof.
+    pub fn packages(&self) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for p in self.programs.iter().filter_map(|p| package::of_program(p)) {
+            if !out.contains(&p) {
+                out.push(p);
+            }
+        }
+        out
+    }
+
     /// Everything known, as plain text to read, send or file. Holds key names, never values.
     pub fn report(&self) -> String {
         let level = if self.severity == Severity::Critical {
@@ -173,6 +186,7 @@ impl Incident {
             self.blocked
         );
         out.extend(self.programs.iter().map(|p| format!("Program   {p}\n")));
+        out.extend(self.packages().iter().map(|p| format!("Package   {p}\n")));
         out.extend(self.places.iter().map(|p| format!("Ran in    {p}\n")));
         out.extend(self.destinations.iter().map(|d| format!("To        {d}\n")));
         for f in &self.files {

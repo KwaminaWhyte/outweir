@@ -76,6 +76,10 @@ struct Stage {
 
 impl Stage {
     fn new(targets: Vec<Target>, dark: bool) -> Self {
+        Self::tall(targets, dark, 720.)
+    }
+
+    fn tall(targets: Vec<Target>, dark: bool, height: f32) -> Self {
         #[cfg(target_os = "macos")]
         let text = gpui_platform_apple::AppleTextSystem::new();
         #[cfg(target_os = "linux")]
@@ -88,7 +92,7 @@ impl Stage {
         });
         let mut view = None;
         let window = cx
-            .open_window(size(px(1080.), px(720.)), |window, cx| {
+            .open_window(size(px(1080.), px(height)), |window, cx| {
                 let v = cx.new(|cx| Sluice::new(targets, silent, window, cx));
                 view = Some(v.clone());
                 cx.new(|cx| Root::new(v, window, cx))
@@ -252,6 +256,18 @@ fn the_menu_bar_tells_how_things_are() {
         this.go_to_trouble(cx);
         assert_eq!((this.current, this.page), (1, Page::Incidents));
     });
+}
+
+#[test]
+fn a_theft_names_the_package() {
+    // Tall enough to see the end of the page.
+    let mut s = Stage::tall(vec![Target::Ssh("web-1".into())], false, 1300.);
+    s.act(|this, _, cx| {
+        this.hear(1, News::Data(Box::new(picture(Story::Busy, 30))), cx);
+        this.open_incident("6b23d1a0-9c41".into(), cx);
+        assert_eq!(this.incident().unwrap().packages(), ["npm left-pad2"]);
+    });
+    s.shot("package");
 }
 
 #[test]

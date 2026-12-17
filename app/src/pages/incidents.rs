@@ -69,6 +69,7 @@ impl Sluice {
         let isolated = self.data().is_some_and(|d| d.status.mode == Mode::Isolate);
         let report = i.report();
         let text = summary(i);
+        let packages = i.packages();
         let (id, resolved) = (i.id.clone(), i.resolved);
         let busy = self.machine().is_none_or(|m| m.busy || m.lost.is_some());
         col()
@@ -175,6 +176,7 @@ impl Sluice {
                     .when(!i.programs.is_empty(), |c| {
                         c.child(section("Programs, first to last", lines(&i.programs, t)))
                     })
+                    .when(!packages.is_empty(), |c| c.child(section("Packages that ran", lines(&packages, t))))
                     .when(!i.places.is_empty(), |c| c.child(section("Where they ran", lines(&i.places, t)))),
             )
     }

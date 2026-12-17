@@ -67,6 +67,7 @@ pub fn explain(i: &Incident, r: &Redactor) -> Result<Prompt> {
         "title": r.clean(&i.title),
         "severity": i.severity,
         "programs_in_order": i.programs.iter().map(|p| r.clean(p)).collect::<Vec<_>>(),
+        "installed_packages_that_ran": i.packages(),
         "secret_files_read": files,
         "destinations": i.destinations.iter().map(|d| r.clean(d)).collect::<Vec<_>>(),
         "bytes_sent_after_reading": i.bytes_sent,

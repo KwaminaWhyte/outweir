@@ -210,6 +210,13 @@ impl RawEvent {
             _ => return None,
         };
         let exe = exe_path(&r.exe, r.pid, &r.comm);
+        let mut program = program(&exe, &r.args);
+        // Package scripts are started by a relative name, and the folder tells which package it was.
+        if let Some((_, script)) = program.split_once(' ').filter(|(_, s)| r.taint != 0 && !s.starts_with('/'))
+            && let Ok(folder) = std::fs::read_link(format!("/proc/{}/cwd", r.pid))
+        {
+            program = format!("{exe} {}", text(folder.join(script).as_os_str().as_encoded_bytes()));
+        }
         let dest = (r.dest.port != 0 || r.dest.addr != [0; 16]).then(|| r.dest.into());
         Some(Event {
             kind,
@@ -217,7 +224,7 @@ impl RawEvent {
             pid: r.pid,
             ppid: r.ppid,
             uid: r.uid,
-            program: program(&exe, &r.args),
+            program,
             dest,
             domain: None,
             group: r.cgroup,
