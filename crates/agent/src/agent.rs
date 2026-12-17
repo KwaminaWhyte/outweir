@@ -1,6 +1,7 @@
 //! The main loop. One thread owns the sensor, so rule changes can't race.
 use std::{
-    collections::HashMap,
+    cell::RefCell,
+    collections::{HashMap, VecDeque},
     fs,
     hash::{DefaultHasher, Hash, Hasher},
     io::Write,
@@ -11,7 +12,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use sluice_alert::{Alert, channels};
+use sluice_alert::{Alert, SMS, channels};
 use sluice_correlate::{Engine, Uploads};
 use sluice_dns::{Names, Source, Tunnels};
 use sluice_model::{Dest, Event, Incident, Kind, Mode, Severity, suspect};
@@ -80,6 +81,8 @@ struct Agent {
     seen: HashMap<Seen, u64>,
     lost: Lost,
     alerts: Arc<Mutex<Alerts>>,
+    /// When texts were queued in the last 24 hours.
+    texts: RefCell<VecDeque<u64>>,
     machine: String,
 }
 
@@ -140,6 +143,7 @@ pub fn run(paths: Paths) -> Result<()> {
         seen: HashMap::new(),
         lost: Lost::default(),
         alerts: alerts.clone(),
+        texts: RefCell::default(),
         machine,
     };
     agent.refresh()?;
@@ -434,13 +438,32 @@ impl Agent {
         let again = self.store.incident(&incident.id)?.is_some_and(|i| i.resolved);
         self.store.save_incident(incident)?;
         let alerts = &self.active.config.alerts;
-        if (alert || again) && incident.severity >= alerts.min_severity.unwrap_or(Severity::Warning) {
-            let body = serde_json::to_string(&Alert::new(incident, &self.machine))?;
-            for c in channels(alerts) {
-                self.store.queue(c, &body, now())?;
+        if !alert && !again {
+            return Ok(());
+        }
+        for c in channels(alerts, incident.severity) {
+            let mut alert = Alert::new(incident, &self.machine);
+            if c == SMS {
+                let Some(last) = self.text_allowed(now()) else { continue };
+                alert.last_text = last;
             }
+            self.store.queue(c, &serde_json::to_string(&alert)?, now())?;
         }
         Ok(())
+    }
+
+    /// None once the day's texts are used up. True for the last one.
+    fn text_allowed(&self, now: u64) -> Option<bool> {
+        let max = self.active.config.alerts.sms.as_ref()?.max_per_day;
+        let mut texts = self.texts.borrow_mut();
+        while texts.front().is_some_and(|t| now.saturating_sub(*t) >= 86_400) {
+            texts.pop_front();
+        }
+        if texts.len() >= max {
+            return None;
+        }
+        texts.push_back(now);
+        Some(texts.len() == max)
     }
 
     fn count_uploads(&mut self) -> Result<()> {

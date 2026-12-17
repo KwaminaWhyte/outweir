@@ -2,6 +2,7 @@
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
 use anyhow::{Context, Result, bail, ensure};
+use base64::{Engine, prelude::BASE64_STANDARD};
 use hmac::{Hmac, Mac};
 use lettre::{
     Message, SmtpTransport, Transport,
@@ -13,7 +14,7 @@ use lettre::{
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use sluice_model::{Incident, Severity};
-use sluice_policy::{Alerts, Email, Tls, Webhook};
+use sluice_policy::{Alerts, Email, Sms, Tls, Webhook};
 
 /// What leaves the machine: no file paths, key names or contents.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -28,6 +29,9 @@ pub struct Alert {
     pub place: Option<String>,
     pub destination: Option<String>,
     pub time: u64,
+    /// The day's limit for texts is reached, which the text should say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub last_text: bool,
 }
 
 impl Alert {
@@ -41,6 +45,7 @@ impl Alert {
             place: i.places.last().cloned(),
             destination: i.destinations.last().cloned(),
             time: i.updated,
+            last_text: false,
         }
     }
 
@@ -54,14 +59,25 @@ impl Alert {
     }
 }
 
-pub fn channels(a: &Alerts) -> Vec<&'static str> {
-    a.webhook.iter().map(|_| "webhook").chain(a.email.iter().map(|_| "email")).collect()
+pub const SMS: &str = "sms";
+
+pub fn channels(a: &Alerts, severity: Severity) -> Vec<&'static str> {
+    let usual = severity >= a.min_severity.unwrap_or(Severity::Warning);
+    [
+        ("webhook", usual && a.webhook.is_some()),
+        ("email", usual && a.email.is_some()),
+        (SMS, a.sms.as_ref().is_some_and(|s| severity >= s.min_severity)),
+    ]
+    .into_iter()
+    .filter_map(|(name, on)| on.then_some(name))
+    .collect()
 }
 
 pub fn send(config: &Alerts, channel: &str, alert: &Alert) -> Result<()> {
     match channel {
         "webhook" => webhook(config.webhook.as_ref().context("the webhook was removed from the config")?, alert),
         "email" => email(config.email.as_ref().context("email was removed from the config")?, alert),
+        SMS => sms(config.sms.as_ref().context("sms was removed from the config")?, alert),
         other => bail!("unknown channel {other}"),
     }
 }
@@ -129,9 +145,99 @@ fn email(e: &Email, alert: &Alert) -> Result<()> {
     Ok(())
 }
 
+/// Phones turn anything like an address into a link, and texts aren't encrypted. So this names no program, package
+/// or destination, and only characters that keep it to one text.
+fn short(alert: &Alert) -> String {
+    let plain = |s: &str, max: usize| -> String {
+        let keep = |c: &char| c.is_ascii_alphanumeric() || " -_,'".contains(*c);
+        s.chars().filter(keep).take(max).collect()
+    };
+    let level = if alert.severity == Severity::Critical {
+        "critical"
+    } else {
+        "warning"
+    };
+    let title = alert.title.split(':').next().unwrap_or_default();
+    let end = if alert.last_text { " Last text for 24 hours." } else { "" };
+    format!(
+        "Sluice {level} on {}: {}.{end}",
+        plain(alert.machine.split('.').next().unwrap_or_default(), 30),
+        plain(title, 80)
+    )
+}
+
+fn sms(s: &Sms, alert: &Alert) -> Result<()> {
+    let key = secret(&s.token_file)?;
+    let login = BASE64_STANDARD.encode(format!("{}:{key}", s.account));
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .max_redirects(0)
+        .build()
+        .new_agent();
+    let url = format!("{}/2010-04-01/Accounts/{}/Messages.json", s.url.trim_end_matches('/'), s.account);
+    let text = short(alert);
+    let mut failed = None;
+    let mut sent = 0;
+    for to in &s.to {
+        let reply = agent.post(&url).header("Authorization", format!("Basic {login}")).send_form([
+            ("To", to.as_str()),
+            ("From", s.from.as_str()),
+            ("Body", text.as_str()),
+        ]);
+        match reply {
+            Ok(r) if r.status().is_success() => sent += 1,
+            Ok(r) => failed = Some(format!("the SMS service answered {}", r.status())),
+            Err(e) => failed = Some(format!("the SMS service: {e}")),
+        }
+    }
+    match failed {
+        // Trying again would text the others twice.
+        Some(why) if sent > 0 => eprintln!("a text reached {sent} of {} people: {why}", s.to.len()),
+        Some(why) => bail!(why),
+        None => {}
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn alert(title: &str) -> Alert {
+        Alert {
+            incident: "x".into(),
+            machine: "web1.example.com".into(),
+            severity: Severity::Critical,
+            title: title.into(),
+            program: "/tmp/evil".into(),
+            place: None,
+            destination: Some("evil.example:443 (tcp)".into()),
+            time: 1,
+            last_text: true,
+        }
+    }
+
+    #[test]
+    fn a_text_is_one_message_without_links_or_names() {
+        let t = short(&alert("A known malicious package is installed: npm evil.example/x 1.0"));
+        assert_eq!(
+            t,
+            "Sluice critical on web1: A known malicious package is installed. Last text for 24 hours."
+        );
+        assert!(short(&alert(&"é.long ".repeat(50))).len() <= 160);
+    }
+
+    #[test]
+    fn texts_are_only_for_critical_incidents_unless_asked() {
+        let on = |extra: &str, level| {
+            let sms = format!("account = \"AC1\"\ntoken_file = \"/a\"\nfrom = \"Sluice\"\nto = [\"+15550100123\"]\n{extra}");
+            let c = sluice_policy::Config::parse(&format!("mode = \"learn\"\n[alerts.sms]\n{sms}")).unwrap();
+            channels(&c.alerts, level) == [SMS]
+        };
+        assert!(on("", Severity::Critical));
+        assert!(!on("", Severity::Warning));
+        assert!(on("min_severity = \"warning\"", Severity::Warning));
+    }
 
     #[test]
     fn signature_matches_a_known_value() {

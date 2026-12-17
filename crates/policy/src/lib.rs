@@ -121,6 +121,27 @@ pub struct Alerts {
     pub min_severity: Option<Severity>,
     pub webhook: Option<Webhook>,
     pub email: Option<Email>,
+    pub sms: Option<Sms>,
+}
+
+/// Texts through the user's own Twilio account, or a service that copies Twilio's API.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sms {
+    #[serde(default = "twilio")]
+    pub url: String,
+    /// Twilio calls it the Account SID. It isn't secret.
+    pub account: String,
+    /// Holds the auth token.
+    pub token_file: PathBuf,
+    /// A number, or a sender name where the country allows one.
+    pub from: String,
+    pub to: Vec<String>,
+    #[serde(default = "critical")]
+    pub min_severity: Severity,
+    /// Texts cost money, and an attacker could cause many. Email and webhooks have no limit.
+    #[serde(default = "texts_per_day")]
+    pub max_per_day: usize,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -160,6 +181,15 @@ fn ssh() -> Vec<u16> {
 }
 fn warning() -> Option<Severity> {
     Some(Severity::Warning)
+}
+fn critical() -> Severity {
+    Severity::Critical
+}
+fn twilio() -> String {
+    "https://api.twilio.com".into()
+}
+fn texts_per_day() -> usize {
+    10
 }
 fn upload_alert_mb() -> u64 {
     100
@@ -202,6 +232,12 @@ fn private(url: &str) -> bool {
     let host = url.strip_prefix("http://").map(|r| r.split(['/', '?']).next().unwrap_or(""));
     let host = host.map(|h| h.rsplit_once(':').map_or(h, |(h, _)| h));
     url.starts_with("https://") || host.is_some_and(local)
+}
+
+/// An international number such as +15550100123.
+fn phone(n: &str) -> bool {
+    n.strip_prefix('+')
+        .is_some_and(|d| (8..=15).contains(&d.len()) && !d.starts_with('0') && d.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn local(host: &str) -> bool {
@@ -254,6 +290,22 @@ impl Config {
                 "email needs both `user` and `password_file`, or neither"
             );
             ensure!(!e.to.is_empty(), "email needs at least one recipient");
+        }
+        if let Some(s) = &self.alerts.sms {
+            ensure!(private(&s.url), "`alerts.sms.url` must use https");
+            ensure!(
+                !s.account.is_empty() && s.account.bytes().all(|b| b.is_ascii_alphanumeric()),
+                "`alerts.sms.account` must be letters and digits only"
+            );
+            let name = (1..=11).contains(&s.from.len()) && s.from.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' ');
+            ensure!(
+                phone(&s.from) || name,
+                "`alerts.sms.from` must be a number like +15550100123, or a name of up to 11 letters"
+            );
+            ensure!(!s.to.is_empty(), "sms needs at least one recipient");
+            for to in &s.to {
+                ensure!(phone(to), "`{to}` must be a number like +15550100123");
+            }
         }
         Ok(())
     }
@@ -335,6 +387,13 @@ mod tests {
         assert!(hook("http://example.com/x").is_err());
         assert!(hook("http://127.0.0.1.evil.com/x").is_err());
         assert!(hook("http://127.0.0.1:80/x").is_ok());
+        let sms = |from: &str, to: &str| {
+            let text = format!("[alerts.sms]\naccount = \"AC1\"\ntoken_file = \"/a\"\nfrom = \"{from}\"\nto = [\"{to}\"]");
+            Config::parse(&format!("mode = \"learn\"\n{text}"))
+        };
+        assert!(sms("Sluice", "+15550100123").is_ok());
+        assert!(sms("+15550100100", "0244000000").is_err(), "no country code");
+        assert!(sms("A name that is too long", "+15550100123").is_err());
         let ai = |t: &str| Config::parse(&format!("mode = \"learn\"\n[ai]\n{t}"));
         assert!(ai("provider = \"openai-compatible\"\nurl = \"http://10.0.0.5/v1\"\nmodel = \"m\"").is_err());
         assert!(ai("provider = \"openai-compatible\"\nurl = \"http://localhost:11434/v1\"\nmodel = \"m\"").is_ok());

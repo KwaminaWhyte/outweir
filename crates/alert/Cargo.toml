@@ -12,6 +12,7 @@ workspace = true
 sluice-model.workspace = true
 sluice-policy.workspace = true
 anyhow.workspace = true
+base64.workspace = true
 hmac.workspace = true
 lettre.workspace = true
 serde.workspace = true

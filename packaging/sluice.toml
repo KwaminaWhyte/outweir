@@ -85,3 +85,11 @@ path = "/home/*/.npmrc"
 # to = ["you@example.com"]
 # user = "sluice@example.com"
 # password_file = "/etc/sluice/smtp.password"
+
+# Texts through your own Twilio account, which charges for them. Only critical incidents, and at most 10 a day to each number.
+# [alerts.sms]
+# account = "ACxxxxxxxx"
+# token_file = "/etc/sluice/sms.token"
+# from = "+15550100100"
+# to = ["+15550100123"]
+# max_per_day = 10

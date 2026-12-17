@@ -2,7 +2,7 @@
 
 Run with ./dev.sh sh tests/run.sh, or as root inside a throwaway VM.
 """
-import hashlib, hmac, http.server, json, os, shutil, socket, subprocess, sys, threading, time
+import atexit, base64, hashlib, hmac, http.server, json, os, shutil, socket, subprocess, sys, threading, time, urllib.parse
 
 BIN = os.environ.get("SLUICE_BIN", "/target/release")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,6 +48,8 @@ sh("ip addr add 10.77.0.1/24 dev sl0 && ip -6 addr add fd77::1/64 dev sl0 nodad 
 n = "ip netns exec sluice-out "
 sh(f"{n} ip addr add 10.77.0.2/24 dev sl1 && {n} ip -6 addr add fd77::2/64 dev sl1 nodad && {n} ip link set sl1 up && {n} ip link set lo up")
 recv = subprocess.Popen(["ip", "netns", "exec", "sluice-out", sys.executable, f"{HERE}/receiver.py", str(BAD), str(GOOD)], stdout=subprocess.PIPE, text=True)
+# Left running, it would keep the caller's shell open when a test run stops early.
+atexit.register(recv.kill)
 assert "ready" in recv.stdout.readline()
 
 
@@ -65,17 +67,22 @@ open(f"{T}/decoy", "w").write("password = FAKE\n")
 os.link(SECRET, f"{T}/hardlink")
 shutil.copy("/bin/cat", f"{T}/trusted-cat")
 shutil.copy(os.path.realpath(sys.executable), f"{T}/api")
-for f, v in (("hook.key", "0123456789abcdef-test"), ("smtp.pw", "x")):  # gitleaks:allow, made-up test key
+for f, v in (("hook.key", "0123456789abcdef-test"), ("smtp.pw", "x"), ("sms.token", "made-up")):  # gitleaks:allow, made-up test key
     open(f"{T}/{f}", "w").write(v)
     os.chmod(f"{T}/{f}", 0o600)
 
 # ---------- alert receivers ----------
-hooks, mails = [], []
+hooks, mails, texts = [], [], []
 
 
 class Hook(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.path.startswith("/2010-04-01/"):
+            login = base64.b64decode(self.headers["Authorization"].removeprefix("Basic ")).decode()
+            texts.append((self.path, login, dict(urllib.parse.parse_qsl(body.decode()))))
+            self.send_response(201)
+            return self.end_headers()
         want = hmac.new(b"0123456789abcdef-test", self.headers["X-Sluice-Time"].encode() + b"." + body, hashlib.sha256).hexdigest()
         hooks.append((hmac.compare_digest(want, self.headers["X-Sluice-Signature"]), json.loads(body)))
         self.send_response(204)
@@ -137,6 +144,13 @@ port = 2525
 tls = "none"
 from = "sluice@example.com"
 to = ["owner@example.com"]
+[alerts.sms]
+url = "http://127.0.0.1:8088"
+account = "AC1"
+token_file = "{T}/sms.token"
+from = "+15550100100"
+to = ["+15550100123"]
+max_per_day = 3
 """
 agent = None
 
@@ -241,7 +255,8 @@ check("alert: webhook outage is visible", until(lambda: ask("status")["status"][
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8088), Hook)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 check("alert: webhook is retried and correctly signed", until(lambda: hooks and hooks[0][0], 20))
-check("alert: no file path or key name leaves the machine", hooks and mails and not any(w in json.dumps(hooks) + "".join(mails) for w in ("credentials", "aws_secret", "FAKE")))
+check("alert: a critical incident is texted", until(lambda: texts) and texts[0][:2] == ("/2010-04-01/Accounts/AC1/Messages.json", "AC1:made-up") and texts[0][2]["To"] == "+15550100123" and "critical" in texts[0][2]["Body"], texts)
+check("alert: no file path or key name leaves the machine", hooks and mails and not any(w in json.dumps([hooks, texts]) + "".join(mails) for w in ("credentials", "aws_secret", "FAKE")))
 nothing_leaves("guard: connect first, then read the secret", f"s=socket.create_connection(('{OUT}',{BAD}),2)\n" + READ + "s.sendall(b'x'*100); time.sleep(.3)")
 r = run(f"s=socket.create_connection(('{OUT}',{BAD}),2)\n" + READ + "s.sendall(b'x'*100)")
 check("guard: that send fails at once, nothing stays queued", "PermissionError" in r.stderr or LSM == "off", r.stderr[-200:])
@@ -293,6 +308,8 @@ run(f"open('{T}/decoy').read()")
 check("guard: reading a decoy is an incident by itself", until(lambda: len(incidents()) > before))
 
 # ---------- secrets handed on through pipes and local sockets ----------
+loud = lambda: [h for h in hooks if h[1]["severity"] == "critical"]
+check("alert: texts stop at the daily limit and say so, the webhook goes on", until(lambda: len(texts) == 3 and len(loud()) > 3) and "Last text" in texts[2][2]["Body"] and not any("Last text" in t[2]["Body"] for t in texts[:2]), f"{len(texts)} texts, {len(loud())} critical")
 start("guard", ALERTS)
 TCP = f"exec 3<>/dev/tcp/{OUT}/{BAD}"
 
