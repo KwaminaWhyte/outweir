@@ -20,6 +20,7 @@ use aya::{
     },
     programs::{BtfTracePoint, CgroupAttachMode, CgroupSkb, CgroupSkbAttachType, CgroupSock, CgroupSockAddr, FEntry, Lsm, links::FdLink},
 };
+use aya_obj::btf::BtfKind;
 use raw::{RawDns, RawEvent, RawFileId, RawFlow, RawReader, RawSettings, RawUpload, RawWatch, fixed_path};
 use sluice_model::{Dest, Event, FileId, Mode};
 
@@ -151,6 +152,15 @@ fn level(mode: Mode) -> u32 {
     }
 }
 
+/// Arm kernels can't attach these hooks before about 6.4, and the kernel only says "error 524" (ENOTSUPP).
+fn explain(e: anyhow::Error) -> anyhow::Error {
+    let missing = |c: &(dyn std::error::Error + 'static)| c.downcast_ref::<std::io::Error>().and_then(|e| e.raw_os_error()) == Some(524);
+    if e.chain().any(missing) {
+        return e.context("this kernel can't run Sluice: on Arm it needs Linux 6.4 or newer, or RHEL 9's kernel");
+    }
+    e
+}
+
 impl Sensor {
     /// `pins` must be on a BPF filesystem. Anything pinned there keeps working if the agent dies.
     pub fn load(pins: &Path, mode: Mode, use_lsm: bool) -> Result<Self> {
@@ -208,7 +218,13 @@ impl Sensor {
             ("on_socket_read", "security_socket_recvmsg"),
             ("on_socket_free", "security_sk_free"),
         ] {
-            self.fentry(name, hook, &btf)?;
+            self.fentry(name, hook, &btf).map_err(explain)?;
+        }
+        // Gone since Linux 6.5, where the usual hook sees these sends.
+        for (name, hook) in [("on_pages", "inet_sendpage"), ("on_local_pages", "unix_stream_sendpage")] {
+            if btf.id_by_type_name_kind(hook, BtfKind::Func).is_ok() {
+                self.fentry(name, hook, &btf)?;
+            }
         }
         for (name, hook) in [
             ("on_fork", "sched_process_fork"),

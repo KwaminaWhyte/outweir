@@ -12,3 +12,4 @@ workspace = true
 sluice-model.workspace = true
 anyhow.workspace = true
 aya.workspace = true
+aya-obj.workspace = true

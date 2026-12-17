@@ -25,6 +25,6 @@ scripts:
   preremove: packaging/linux/before-remove.sh
   postremove: packaging/linux/after-remove.sh
 overrides:
-  # The oldest systems whose C library matches the one the programs are built with.
-  deb: { depends: ["libc6 (>= 2.36)", systemd] }
-  rpm: { depends: ["glibc >= 2.36", systemd] }
+  # The oldest C library the programs run with. build.sh checks it.
+  deb: { depends: ["libc6 (>= 2.34)", systemd] }
+  rpm: { depends: ["glibc >= 2.34", systemd] }

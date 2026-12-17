@@ -574,6 +574,28 @@ SEC("fentry/security_socket_sendmsg") int BPF_PROG(on_send_drop, struct socket *
     return 0;
 }
 
+// Before Linux 6.5, `sendfile` and `splice` reach the network without asking `security_socket_sendmsg`.
+// Nothing can refuse them here, so what they queue is dropped, with or without BPF LSM.
+static __always_inline int drop_pages(struct socket *sock, __u64 size)
+{
+    if (refuse_send(sock, 0, (int)size)) {
+        __u64 cookie = bpf_get_socket_cookie(sock->sk);
+        __u8 one = 1;
+        bpf_map_update_elem(&BLOCKED, &cookie, &one, BPF_ANY);
+    }
+    return 0;
+}
+
+SEC("fentry/inet_sendpage") int BPF_PROG(on_pages, struct socket *sock, void *page, int offset, __u64 size)
+{
+    return drop_pages(sock, size);
+}
+
+SEC("fentry/unix_stream_sendpage") int BPF_PROG(on_local_pages, struct socket *sock, void *page, int offset, __u64 size)
+{
+    return drop_pages(sock, size);
+}
+
 static __always_inline void hear_socket(struct sock *sk)
 {
     if (!sk || BPF_CORE_READ(sk, __sk_common.skc_family) != AF_UNIX)
@@ -652,10 +674,13 @@ static __always_inline int watch_dns(struct __sk_buff *skb, __u64 cookie, int qu
     __u64 len = skb->len - off;
     if (len > DNS_LEN)
         len = DNS_LEN;
-    // Stops the compiler from dropping the check below, which the kernel's verifier needs.
-    asm volatile("" : "+r"(len));
-    if (len == 0 || len > DNS_LEN)
+    // Older verifiers (seen on 5.15 and 6.1) learn nothing from `len != 0`, but do follow a range. The `asm` stops the compiler
+    // from dropping the check, which it knows is always true.
+    __u64 last = len - 1;
+    asm volatile("" : "+r"(last));
+    if (last >= DNS_LEN)
         return 1;
+    len = last + 1;
     struct dns_event *e = bpf_ringbuf_reserve(&DNS, sizeof(*e), 0);
     if (!e) {
         count_lost(taint != 0);
