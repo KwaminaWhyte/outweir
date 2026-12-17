@@ -27,7 +27,7 @@ fn quote(s: &str) -> String {
 }
 
 /// Splits `api.example.com:443 (tcp)` or `[2001:db8::1]:443 (udp)`.
-fn parts(dest: &str) -> Option<(&str, u16, &str)> {
+pub(crate) fn parts(dest: &str) -> Option<(&str, u16, &str)> {
     let (address, proto) = dest.strip_suffix(')')?.split_once(" (")?;
     let (host, port) = address.rsplit_once(':')?;
     Some((host.trim_matches(['[', ']']), port.parse().ok()?, proto))

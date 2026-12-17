@@ -120,6 +120,8 @@ pub struct Sensor {
     links: PathBuf,
     /// False when packet sockets can only be stopped by ending the process.
     pub lsm: bool,
+    /// False when this kernel has no hook for `splice`, which can then carry secrets between programs unseen.
+    pub splice: bool,
 }
 
 fn sync<K: Pod + Eq + Hash, V: Pod>(bpf: &mut Ebpf, name: &str, want: &StdMap<K, V>) -> Result<()> {
@@ -169,6 +171,7 @@ impl Sensor {
             settings,
             links,
             lsm,
+            splice: true,
         };
         s.save_settings()?;
         let mut agents: HashMap<_, u32, u8> = HashMap::try_from(s.bpf.map_mut("AGENTS").context("AGENTS")?)?;
@@ -207,6 +210,10 @@ impl Sensor {
             p.load(hook, &btf).with_context(|| format!("loading {name}"))?;
             let id = p.attach()?;
             pin(p.take_link(id)?.into(), &self.links, name)?;
+        }
+        if let Err(e) = self.fentry("on_splice", "get_pipe_info", &btf) {
+            eprintln!("{e:#}");
+            self.splice = false;
         }
         if !self.lsm {
             self.fentry("on_send_drop", "security_socket_sendmsg", &btf)?;

@@ -25,8 +25,8 @@ db=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}
 sleep 2
 fails=0
 try() { # name, expected result, container, URL
-  if docker run --rm --name "$3" nginx:alpine wget -T 4 -q -O /dev/null "$4" 2>/dev/null; then got=yes; else got=no; fi
-  if [ "$got" = "$2" ]; then echo "PASS  $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi
+  if docker run --rm --name "$3" nginx:alpine wget -T 4 -O /dev/null "$4" 2>/tmp/wget; then got=yes; else got=no; fi
+  if [ "$got" = "$2" ]; then echo "PASS  $1"; else echo "FAIL  $1"; cat /tmp/wget; fails=$((fails + 1)); fi
 }
 # Each one connects as soon as it starts, so this also checks that rules arrive in time.
 try "docker: a new container reaches its database at once" yes shop-api-1 "http://$db/"

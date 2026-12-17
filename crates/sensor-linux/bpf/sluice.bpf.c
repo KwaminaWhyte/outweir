@@ -21,6 +21,9 @@
 #define S_IFMT 0170000
 #define S_IFREG 0100000
 #define S_IFIFO 0010000
+#define S_IFSOCK 0140000
+#define FMODE_READ 1
+#define FMODE_WRITE 2
 #define PIDTYPE_SID 3
 // Not a device number, so local sockets can share a map with pipes.
 #define SOCKET_DEV (~0ULL)
@@ -50,7 +53,7 @@ enum kind { SECRET_READ = 1, COPY_READ, CONNECT, DATAGRAM, RAW_SOCKET, PACKET_SO
 struct path {} CORE;
 struct super_block { __u32 s_dev; unsigned long s_magic; } CORE;
 struct inode { __u16 i_mode; unsigned long i_ino; struct super_block *i_sb; } CORE;
-struct file { struct path f_path; struct inode *f_inode; } CORE;
+struct file { struct path f_path; struct inode *f_inode; unsigned int f_mode; void *private_data; } CORE;
 struct mm_struct { struct file *exe_file; unsigned long arg_start; unsigned long arg_end; } CORE;
 struct upid { int nr; } CORE;
 struct pid { struct upid numbers[1]; } CORE;
@@ -571,13 +574,17 @@ SEC("fentry/security_socket_sendmsg") int BPF_PROG(on_send_drop, struct socket *
     return 0;
 }
 
-SEC("fentry/security_socket_recvmsg") int BPF_PROG(on_socket_read, struct socket *sock)
+static __always_inline void hear_socket(struct sock *sk)
 {
-    struct sock *sk = sock->sk;
-    if (!sk || sk->__sk_common.skc_family != AF_UNIX)
-        return 0;
+    if (!sk || BPF_CORE_READ(sk, __sk_common.skc_family) != AF_UNIX)
+        return;
     struct file_id id = { .ino = (__u64)sk, .dev = SOCKET_DEV };
     hear(&id);
+}
+
+SEC("fentry/security_socket_recvmsg") int BPF_PROG(on_socket_read, struct socket *sock)
+{
+    hear_socket(sock->sk);
     return 0;
 }
 
@@ -767,6 +774,12 @@ SEC("fentry/security_file_permission") int BPF_PROG(on_file_use, struct file *fi
         hear(&id);
         return 0;
     }
+    if (type == S_IFSOCK && mask & MAY_READ) {
+        // `splice` reads a socket without asking `security_socket_recvmsg`.
+        struct socket *sock = BPF_CORE_READ(file, private_data);
+        hear_socket(BPF_CORE_READ(sock, sk));
+        return 0;
+    }
     if (!(mask & MAY_WRITE) || (type != S_IFREG && type != S_IFIFO))
         return 0;
     __u64 taint = taint_now(tgid());
@@ -783,6 +796,22 @@ SEC("fentry/security_file_permission") int BPF_PROG(on_file_use, struct file *fi
     }
     struct copy c = { .taint = taint, .ns = bpf_ktime_get_ns() };
     bpf_map_update_elem(&COPIES, &id, &c, BPF_ANY);
+    return 0;
+}
+
+// `splice`, `tee` and `vmsplice` use pipes without asking `security_file_permission`.
+SEC("fentry/get_pipe_info") int BPF_PROG(on_splice, struct file *file)
+{
+    struct file_id id = {};
+    unsigned int mode = BPF_CORE_READ(file, f_mode);
+    if ((BPF_CORE_READ(file, f_inode, i_mode) & S_IFMT) != S_IFIFO)
+        return 0;
+    file_id(file, &id);
+    __u64 taint = mode & FMODE_WRITE ? taint_now(tgid()) : 0;
+    if (taint)
+        tell(&id, taint);
+    else if (mode & FMODE_READ)
+        hear(&id);
     return 0;
 }
 

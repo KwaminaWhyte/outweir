@@ -145,7 +145,7 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <li><b>Restart confusion:</b> hooks from the old agent marked the new agent as a thief. Agents now recognise each other.</li></ul>
 <h2 id="gaps">Known Linux gaps</h2>
 <ul><li>Marks follow pipes and local sockets only between programs in the same login session or the same service. Anything wider would mark log collectors, which read from everyone. So a marked program can still hand data to a helper in another service.</li>
-<li>Marks don't follow shared memory, memory-mapped files, <code>splice</code>, passed file descriptors, or local datagram sockets that were never connected.</li>
+<li>Marks don't follow shared memory, memory-mapped files, passed file descriptors, or local datagram sockets that were never connected.</li>
 <li>The reverse also happens: a program that only starts others and reads their output is marked once one of them reads a secret. In Guard mode it then needs rules for the places it connects to.</li>
 <li>Loopback is allowed by default, so a local proxy or the Docker socket can act as a relay.</li>
 <li>DNS tunnelling (T5) is detected, not prevented. A program that read a secret loses name lookups once they look like hidden data, which takes a few lookups, so a short secret can already be gone. Lookups made for a program by a system service such as <code>nss-resolve</code> are seen as that service's own. DNS over HTTPS is an ordinary connection and follows the normal rules.</li>

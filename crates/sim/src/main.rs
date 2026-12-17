@@ -85,7 +85,15 @@ impl Sim {
                     dest: dest.into(),
                     count: count + age * count / 400,
                 };
-                Response::Learned(self.story.learned().iter().copied().map(row).collect())
+                Response::Learned(
+                    self.story
+                        .learned()
+                        .iter()
+                        .copied()
+                        .filter(|(p, l, d, _)| !config.covers(p, l, d))
+                        .map(row)
+                        .collect(),
+                )
             }
             Request::Config => Response::Config(self.config.clone()),
             Request::Apply { config, confirm_within } => {

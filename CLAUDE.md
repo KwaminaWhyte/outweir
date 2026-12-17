@@ -23,6 +23,7 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - Never take full-screen captures to check the app: they show whatever the owner has open. Use the offscreen pictures, and ask before opening the app on their screen.
 - A GPUI app owns a hidden helper window. Pick the window by size when taking screenshots.
 - Never use `stat` for a file's kernel identity; it differs on btrfs and overlayfs. Use `Sensor::identify`.
+- Data can move without `read` and `write`: `splice` skips the LSM hooks for pipes and sockets, and Ubuntu 26.04's `cat` uses it. Test every way to move data, not only the usual one.
 - A UDP `connect` sends nothing; C libraries use it to choose addresses. Never refuse it, judge the send.
 - The agent needs the host's PID namespace. In containers, pass `--pid=host`.
 - `raw.rs` and `sluice.bpf.c` share struct layouts. Change both together.

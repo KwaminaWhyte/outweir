@@ -216,6 +216,11 @@ impl Agent {
         if !self.sensor.lsm {
             problems.push("BPF LSM is off, so refused packet sockets end the program, and refused sends stall instead of failing".into());
         }
+        if !self.sensor.splice {
+            problems.push(
+                "This kernel can't show data moved between programs with `splice`, so a secret passed on that way isn't followed".into(),
+            );
+        }
         let packet = open_packet_sockets();
         if packet > 0 && self.active.mode() >= Mode::Enforce {
             problems.push(format!("{packet} packet sockets were already open and are not controlled"));
@@ -498,6 +503,7 @@ impl Agent {
                 let rows = self.store.observed()?;
                 Response::Learned(
                     rows.into_iter()
+                        .filter(|(s, _)| !self.active.config.covers(&s.program, &s.place, &s.dest))
                         .map(|(s, count)| Learned {
                             program: s.program,
                             place: s.place,

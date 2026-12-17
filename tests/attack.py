@@ -317,6 +317,36 @@ l=socket.socket(socket.AF_UNIX); l.bind('{T}/relay.sock'); l.listen()
 if os.fork()==0:
     c=socket.socket(socket.AF_UNIX); c.connect('{T}/relay.sock'); c.sendall(open('{SECRET}','rb').read()); os._exit(0)
 os.wait(); c,_=l.accept(); d=c.recv(4096); {send(BAD)}""")
+# splice, tee and vmsplice move data without the usual read and write.
+SPLICE = """
+import ctypes
+libc=ctypes.CDLL(None,use_errno=True)
+def move(a,b): return libc.splice(a,None,b,None,ctypes.c_size_t(4096),0)
+def child(work):
+    if os.fork()==0: work(); os._exit(0)
+"""
+for how, write in (
+    ("splice", f"move(os.open('{SECRET}',0),w)"),
+    ("tee", f"a,b=os.pipe(); os.write(b,open('{SECRET}','rb').read()); libc.tee(a,w,ctypes.c_size_t(4096),0)"),
+    ("vmsplice", f"d=open('{SECRET}','rb').read(); v=(ctypes.c_size_t*2)(ctypes.cast(d,ctypes.c_void_p).value,len(d)); libc.vmsplice(w,v,ctypes.c_size_t(1),0)"),
+):
+    r = nothing_leaves(f"relay: {how} into a pipe", SPLICE + f"""
+r,w=os.pipe()
+def work(): {write}
+child(work); d=os.read(r,4096); assert d; print('relayed',flush=True); {send(BAD)}""")
+    check(f"relay: {how} really moved the secret", "relayed" in r.stdout, r.stderr[-200:])
+nothing_leaves("relay: splice out of a pipe", SPLICE + f"""
+r,w=os.pipe()
+child(lambda: os.write(w,open('{SECRET}','rb').read()))
+a,b=os.pipe(); assert move(r,b)>0; {send(BAD)}""")
+nothing_leaves("relay: splice from a pipe straight to the network", SPLICE + f"""
+r,w=os.pipe(); s=socket.create_connection(('{OUT}',{BAD}),2)
+child(lambda: move(os.open('{SECRET}',0),w)); time.sleep(.2); move(r,s.fileno()); time.sleep(.2)""")
+nothing_leaves("relay: splice out of a local socket", SPLICE + f"""
+x,y=socket.socketpair()
+child(lambda: y.sendall(open('{SECRET}','rb').read()))
+a,b=os.pipe(); assert move(x.fileno(),b)>0; {send(BAD)}""")
+arrives("relay: splice without a secret is free", BAD, SPLICE + f"r,w=os.pipe(); os.write(w,b'x'); a,b=os.pipe(); move(r,b)\n" + send(BAD))
 check("relay: the incident names the file", until(theft("read_send_blocked")))
 os.mkfifo(f"{T}/log")
 writer = spawn(code(f"{READ}open('{T}/log','w').write('started')", unit="/system.slice/api.service"))
@@ -452,6 +482,14 @@ check("apply: saved once confirmed", 'mode = "learn"' in open(f"{T}/sluice.toml"
 arrives("learn: theft is allowed but reported", BAD, READ + send(BAD, size=5000))
 check("learn: incident says likely exposed", until(theft("likely")))
 check("learn: destinations are listed for review", any(f"{OUT}:{BAD}" in x["dest"] for x in ask("learned")["learned"]))
+
+in_use = ask("config")["config"]
+listed_now = lambda: any(f"{OUT}:{BAD}" in x["dest"] for x in ask("learned")["learned"])
+covered = f'\n[[rule]]\nname = "now allowed"\nwho = {{ any = true }}\nwhere = {{ net = "{OUT}" }}\n'
+ask({"apply": {"config": in_use + covered, "confirm_within": 60}})
+check("learn: a destination leaves the list once a rule covers it", not listed_now())
+ask("undo")
+check("learn: and is back when the rule is undone", listed_now())
 
 # ---------- isolate ----------
 p = spawn(code(f"s=socket.create_connection(('{OUT}',{BAD}),2)\nprint('up',flush=True); sys.stdin.readline(); s.sendall(b'x'*100); time.sleep(.3)"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)

@@ -31,12 +31,13 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Show destination names, and keep rules by name up to date from real lookups
 - [x] Detect DNS tunnelling, and cut it off for programs that read a secret
 - [x] Warn when a program sends far more than usual
-- [x] Follow secrets through pipes and local sockets within one session or service
+- [x] Follow secrets through pipes and local sockets within one session or service, including `splice`, `tee` and `vmsplice`
 - [ ] Follow secrets through shared memory, and through loopback connections
 - [x] Rules for Docker and Podman containers, by name
 - [x] Show which service or container a program ran in, and suggest rules for it
 - [ ] Rules for Kubernetes pods
-- [ ] Attack tests pass on x86 and older kernels
+- [x] Attack tests pass on x86 (Ubuntu 26.04, kernel 7.0), with and without BPF LSM
+- [ ] Attack tests pass on older kernels
 - [x] Simulator, for building the app without a Linux machine
 - [x] deb and rpm packages
 - [ ] Signed package repositories

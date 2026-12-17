@@ -1,4 +1,5 @@
 //! The configuration file: parsing and the checks that stop unsafe rules.
+mod covers;
 mod suggest;
 
 use std::{net::IpAddr, path::PathBuf};
