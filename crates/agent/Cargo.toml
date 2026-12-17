@@ -13,6 +13,7 @@ sluice-model.workspace = true
 sluice-policy.workspace = true
 sluice-correlate.workspace = true
 sluice-store.workspace = true
+sluice-dns.workspace = true
 sluice-alert.workspace = true
 sluice-protocol.workspace = true
 sluice-sensor-linux.workspace = true

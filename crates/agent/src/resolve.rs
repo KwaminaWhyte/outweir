@@ -1,12 +1,13 @@
 //! Turns names in the config into kernel identities. Repeated every few seconds,
 //! because programs get upgraded and addresses change.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     io::Read,
     net::{IpAddr, ToSocketAddrs},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    sync::mpsc::{Receiver, Sender, channel},
     time::{Duration, Instant},
 };
 
@@ -18,12 +19,65 @@ use sluice_sensor_linux::{KernelConfig, KernelRule, Sensor, WatchedFile};
 const GRACE: Duration = Duration::from_secs(600);
 const MAX_FILES: usize = 4000;
 
+/// Looks names up on its own thread, because a dead DNS server can take many seconds to give up on.
+struct Lookups {
+    ask: Sender<Vec<String>>,
+    answer: Receiver<Option<(String, Vec<IpAddr>)>>,
+    /// Batches still being looked up.
+    waiting: u32,
+}
+
+impl Default for Lookups {
+    fn default() -> Self {
+        let (ask, names) = channel::<Vec<String>>();
+        let (tx, answer) = channel();
+        std::thread::spawn(move || {
+            for batch in names {
+                for n in batch {
+                    let found = (n.as_str(), 0).to_socket_addrs();
+                    let ips = found.map(|a| a.map(|a| a.ip()).collect()).unwrap_or_default();
+                    if tx.send(Some((n, ips))).is_err() {
+                        return;
+                    }
+                }
+                // Marks the end of a batch.
+                let _ = tx.send(None);
+            }
+        });
+        Self { ask, answer, waiting: 0 }
+    }
+}
+
+impl Lookups {
+    fn ask(&mut self, names: Vec<String>) {
+        if !names.is_empty() && self.ask.send(names).is_ok() {
+            self.waiting += 1;
+        }
+    }
+
+    fn answers(&mut self, patience: Duration) -> Vec<(String, Vec<IpAddr>)> {
+        let end = Instant::now() + patience;
+        let mut out = vec![];
+        while self.waiting > 0 {
+            match self.answer.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(Some(a)) => out.push(a),
+                Ok(None) => self.waiting -= 1,
+                Err(_) => break,
+            }
+        }
+        out
+    }
+}
+
 #[derive(Default)]
 pub struct Resolver {
+    lookups: Lookups,
     hosts: HashMap<String, HashMap<IpAddr, Instant>>,
     next_lookup: Option<Instant>,
     file_ids: HashMap<PathBuf, u32>,
     pub files: HashMap<u32, SecretFile>,
+    /// Only answers from these are believed.
+    pub servers: Vec<IpAddr>,
 }
 
 fn nameservers() -> Vec<IpAddr> {
@@ -84,29 +138,47 @@ fn key_names(path: &Path) -> Vec<String> {
 }
 
 impl Resolver {
-    fn lookup(&mut self, config: &Config, problems: &mut Vec<String>) {
+    /// Uses an answer some program just received, so a rule keeps up with a name whose addresses rotate.
+    /// Returns true when a rule needs the new address.
+    pub fn heard(&mut self, name: &str, ips: &[IpAddr]) -> bool {
+        let Some(known) = self.hosts.get_mut(name) else { return false };
         let now = Instant::now();
-        let names: Vec<&String> = config.rule.iter().filter_map(|r| r.to.host.as_ref()).collect();
-        let missing = names.iter().any(|n| !self.hosts.contains_key(*n));
-        if missing || self.next_lookup.is_none_or(|t| t <= now) {
-            for n in names {
-                if let Ok(found) = (n.as_str(), 0).to_socket_addrs() {
-                    self.hosts.entry(n.clone()).or_default().extend(found.map(|a| (a.ip(), now)));
-                }
-            }
+        ips.iter().filter(|ip| known.insert(**ip, now).is_none()).count() > 0
+    }
+
+    /// True for names the config already trusts, so their lookups aren't studied.
+    pub fn expects(config: &Config, name: &str) -> bool {
+        let under = |d: &String| name == d || name.strip_suffix(d.as_str()).is_some_and(|rest| rest.ends_with('.'));
+        config.dns_ignore.iter().any(under) || config.rule.iter().filter_map(|r| r.to.host.as_ref()).any(|h| h == name)
+    }
+
+    fn lookup(&mut self, config: &Config, problems: &mut Vec<String>) {
+        let names: HashSet<&String> = config.rule.iter().filter_map(|r| r.to.host.as_ref()).collect();
+        self.hosts.retain(|n, _| names.contains(n));
+        let mut new = false;
+        for n in &names {
+            // Listed even before an answer arrives, so `heard` can fill it in.
+            new |= !self.hosts.contains_key(*n);
+            self.hosts.entry((*n).clone()).or_default();
+        }
+        let now = Instant::now();
+        if new || (self.lookups.waiting == 0 && self.next_lookup.is_none_or(|t| t <= now)) {
+            self.lookups.ask(names.into_iter().cloned().collect());
             self.next_lookup = Some(now + Duration::from_secs(30));
+        }
+        // New rules should work at once if DNS is healthy, but a dead server must not hold up the agent.
+        let patience = if new { Duration::from_secs(3) } else { Duration::ZERO };
+        for (name, ips) in self.lookups.answers(patience) {
+            if let Some(known) = self.hosts.get_mut(&name) {
+                known.extend(ips.into_iter().map(|ip| (ip, Instant::now())));
+            }
         }
         for (name, ips) in &mut self.hosts {
             let newest = ips.values().max().copied();
             // Keep the last known answers if name lookups are failing altogether.
             ips.retain(|_, seen| newest.is_some_and(|n| n.duration_since(*seen) < GRACE));
             if ips.is_empty() {
-                problems.push(format!("cannot look up {name}, so its rule allows nothing"));
-            }
-        }
-        for r in &config.rule {
-            if let Some(h) = r.to.host.as_ref().filter(|h| !self.hosts.contains_key(*h)) {
-                problems.push(format!("cannot look up {h}, so rule \"{}\" allows nothing", r.name));
+                problems.push(format!("cannot look up {name}, so rules for it allow nothing yet"));
             }
         }
     }
@@ -130,11 +202,12 @@ impl Resolver {
             out.rules.push(open(IpAddr::from([127, 0, 0, 0]), 8, None));
             out.rules.push(open(IpAddr::from([0u16, 0, 0, 0, 0, 0, 0, 1]), 128, None));
         }
+        self.servers = nameservers();
         if config.allow_resolvers {
             out.rules.extend(
-                nameservers()
-                    .into_iter()
-                    .map(|ip| open(ip, if ip.is_ipv4() { 32 } else { 128 }, Some(53))),
+                self.servers
+                    .iter()
+                    .map(|&ip| open(ip, if ip.is_ipv4() { 32 } else { 128 }, Some(53))),
             );
         }
         for r in &config.rule {

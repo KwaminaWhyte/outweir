@@ -898,6 +898,7 @@ dependencies = [
  "serde_json",
  "sluice-alert",
  "sluice-correlate",
+ "sluice-dns",
  "sluice-model",
  "sluice-policy",
  "sluice-protocol",
@@ -936,6 +937,10 @@ version = "0.1.0"
 dependencies = [
  "sluice-model",
 ]
+
+[[package]]
+name = "sluice-dns"
+version = "0.1.0"
 
 [[package]]
 name = "sluice-model"

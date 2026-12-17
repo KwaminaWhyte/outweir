@@ -20,6 +20,12 @@
 #define S_IFREG 0100000
 #define PATH_LEN 256
 #define TEXT_LEN 128
+#define DNS_PORT 53
+#define DNS_LEN 1024
+#define DNS_BURST 2000
+#define DNS_WINDOW (SECOND / 10)
+#define IPPROTO_TCP 6
+#define IPPROTO_UDP 17
 #define SECOND 1000000000ULL
 #define COPY_WINDOW (600 * SECOND)
 #define EVENTS_PER_SECOND 200
@@ -28,7 +34,7 @@
 #define CGROUP2_MAGIC 0x63677270
 
 enum mode { LEARN = 0, GUARD = 1, ENFORCE = 2, ISOLATE = 3 };
-enum kind { SECRET_READ = 1, COPY_READ, CONNECT, DATAGRAM, RAW_SOCKET, PACKET_SOCKET, SEND, SEND_BLOCKED };
+enum kind { SECRET_READ = 1, COPY_READ, CONNECT, DATAGRAM, RAW_SOCKET, PACKET_SOCKET, SEND, SEND_BLOCKED, DNS_QUERY, DNS_ANSWER };
 
 // Only the kernel fields used here. CO-RE fixes the offsets at load time.
 #define CORE __attribute__((preserve_access_index))
@@ -74,6 +80,16 @@ struct event {
     struct proc_info proc;
 };
 
+struct dns_event {
+    __u64 taint;
+    __u32 pid, len;
+    __u8 query, tcp, pad[2];
+    __u8 server[16];
+    struct proc_info proc;
+    __u8 data[DNS_LEN];
+    __u32 tail;
+};
+
 #define MAP(name, kind, entries, k, v) \
     struct { __uint(type, kind); __uint(max_entries, entries); __type(key, k); __type(value, v); } name SEC(".maps")
 // Pinned maps keep their contents across agent restarts.
@@ -90,6 +106,9 @@ MAP(MANAGE, BPF_MAP_TYPE_HASH, 64, __u16, __u8);
 MAP(PROBE, BPF_MAP_TYPE_HASH, 64, __u32, struct file_id);
 MAP(PROCS, BPF_MAP_TYPE_LRU_HASH, 32768, __u32, struct proc_info);
 MAP(RECENT, BPF_MAP_TYPE_LRU_HASH, 16384, struct recent, __u64);
+MAP(DNS_SOCKETS, BPF_MAP_TYPE_LRU_HASH, 16384, __u64, __u32);
+MAP(DNS_RATE, BPF_MAP_TYPE_LRU_HASH, 4096, __u64, struct budget);
+MAP(DNS_STOP, BPF_MAP_TYPE_LRU_HASH, 1024, __u64, __u8);
 MAP(LOST, BPF_MAP_TYPE_ARRAY, 3, __u32, __u64);
 MAP(BUDGET, BPF_MAP_TYPE_LRU_HASH, 8192, struct budget_key, struct budget);
 MAP(SCRATCH, BPF_MAP_TYPE_PERCPU_ARRAY, 2, __u32, char[PATH_LEN]);
@@ -109,6 +128,7 @@ struct {
 } RULES SEC(".maps");
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 20); } URGENT SEC(".maps");
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 22); } ROUTINE SEC(".maps");
+struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 21); } DNS SEC(".maps");
 
 static __always_inline struct settings *settings(void)
 {
@@ -249,6 +269,8 @@ static __always_inline int decide(struct bpf_sock_addr *ctx, struct dest *d, __u
     int deny = !o.approved && (s->mode >= ENFORCE || (s->mode == GUARD && taint));
     if (!deny)
         bpf_map_update_elem(&OUTBOUND, &cookie, &o, BPF_ANY);
+    if (!deny && d->port == DNS_PORT)
+        bpf_map_update_elem(&DNS_SOCKETS, &cookie, &pid, BPF_ANY);
     if (!o.approved || taint)
         emit(kind, deny, o.approved, taint, 0, 0, d);
     return !deny;
@@ -363,10 +385,103 @@ SEC("fentry/security_socket_sendmsg") int BPF_PROG(on_send_drop, struct socket *
     return 0;
 }
 
+// Caps what a marked process can look up before the agent has had time to judge it.
+static __always_inline int dns_burst(__u64 taint, __u32 size)
+{
+    __u64 now = bpf_ktime_get_ns();
+    struct budget *b = bpf_map_lookup_elem(&DNS_RATE, &taint);
+    if (!b || now - b->since > DNS_WINDOW) {
+        struct budget fresh = { .since = now, .used = size };
+        bpf_map_update_elem(&DNS_RATE, &taint, &fresh, BPF_ANY);
+        return 0;
+    }
+    return __sync_fetch_and_add(&b->used, size) + size > DNS_BURST;
+}
+
+// Copies a name lookup or its answer to the agent. Returns 0 when it must not be sent.
+static __always_inline int watch_dns(struct __sk_buff *skb, __u64 cookie, int query)
+{
+    __u32 *owner = bpf_map_lookup_elem(&DNS_SOCKETS, &cookie);
+    if (!owner)
+        return 1;
+    __u32 pid = *owner, off;
+    __u8 first = 0, proto = 0, words = 0;
+    __u16 ports[2];
+    if (bpf_skb_load_bytes(skb, 0, &first, 1))
+        return 1;
+    int v4 = first >> 4 == 4;
+    off = v4 ? (first & 15) * 4 : 40;
+    if (bpf_skb_load_bytes(skb, v4 ? 9 : 6, &proto, 1) || bpf_skb_load_bytes(skb, off, ports, 4))
+        return 1;
+    if (bpf_ntohs(ports[query]) != DNS_PORT)
+        return 1;
+    __u32 head = 8;
+    if (proto == IPPROTO_TCP) {
+        if (bpf_skb_load_bytes(skb, off + 12, &words, 1))
+            return 1;
+        head = (words >> 4) * 4;
+    } else if (proto != IPPROTO_UDP) {
+        return 1;
+    }
+    off += head;
+    if (skb->len <= off)
+        return 1;
+    __u64 taint = taint_of(pid);
+    struct settings *s = settings();
+    // A marked process may only send lookups that the agent gets to see.
+    int strict = query && taint && s && s->mode != LEARN;
+    if (strict && (bpf_map_lookup_elem(&DNS_STOP, &taint) || dns_burst(taint, skb->len - off)))
+        return 0;
+    if (over_budget(pid, query ? DNS_QUERY : DNS_ANSWER, bpf_ktime_get_ns())) {
+        count_lost(2);
+        return !strict;
+    }
+    __u64 len = skb->len - off;
+    if (len > DNS_LEN)
+        len = DNS_LEN;
+    // Stops the compiler from dropping the check below, which the kernel's verifier needs.
+    asm volatile("" : "+r"(len));
+    if (len == 0 || len > DNS_LEN)
+        return 1;
+    struct dns_event *e = bpf_ringbuf_reserve(&DNS, sizeof(*e), 0);
+    if (!e) {
+        count_lost(taint != 0);
+        return !strict;
+    }
+    __builtin_memset(e, 0, sizeof(*e) - DNS_LEN - sizeof(e->tail));
+    e->tail = 0;
+    e->taint = taint;
+    e->pid = pid;
+    e->len = len;
+    e->query = query;
+    e->tcp = proto == IPPROTO_TCP;
+    if (v4) {
+        e->server[10] = e->server[11] = 0xff;
+        bpf_skb_load_bytes(skb, query ? 16 : 12, &e->server[12], 4);
+    } else {
+        bpf_skb_load_bytes(skb, query ? 24 : 8, e->server, 16);
+    }
+    struct proc_info *p = bpf_map_lookup_elem(&PROCS, &pid);
+    if (p)
+        e->proc = *p;
+    if (bpf_skb_load_bytes(skb, off, e->data, len)) {
+        bpf_ringbuf_discard(e, 0);
+        return 1;
+    }
+    bpf_ringbuf_submit(e, 0);
+    return 1;
+}
+
+SEC("cgroup_skb/ingress") int on_ingress(struct __sk_buff *skb)
+{
+    watch_dns(skb, bpf_get_socket_cookie(skb), 0);
+    return 1;
+}
+
 SEC("cgroup_skb/egress") int on_egress(struct __sk_buff *skb)
 {
     __u64 cookie = bpf_get_socket_cookie(skb);
-    if (bpf_map_lookup_elem(&BLOCKED, &cookie))
+    if (bpf_map_lookup_elem(&BLOCKED, &cookie) || !watch_dns(skb, cookie, 1))
         return 0;
     struct settings *s = settings();
     if (!s || s->mode != ISOLATE || skb->ifindex == 1)

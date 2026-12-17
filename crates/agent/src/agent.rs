@@ -12,13 +12,18 @@ use std::{
 use anyhow::{Context, Result};
 use sluice_alert::{Alert, channels};
 use sluice_correlate::Engine;
+use sluice_dns::{Names, Source, Tunnels};
 use sluice_model::{Event, Kind, Mode, Severity};
 use sluice_policy::{Alerts, Config};
 use sluice_protocol::{Learned, Request, Response, Status};
-use sluice_sensor_linux::{KernelConfig, Lost, Sensor};
+use sluice_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
 use sluice_store::{Seen, Store};
 
-use crate::{Paths, resolve::Resolver, server};
+use crate::{
+    Paths,
+    resolve::Resolver,
+    server::{self, Call},
+};
 
 const TICK: Duration = Duration::from_millis(50);
 const REFRESH: Duration = Duration::from_secs(5);
@@ -44,6 +49,8 @@ struct Agent {
     resolver: Resolver,
     store: Store,
     engine: Engine,
+    names: Names,
+    tunnels: Tunnels,
     active: Active,
     /// What to return to, and when, unless the change is confirmed.
     undo: Option<(Active, Instant)>,
@@ -93,6 +100,8 @@ pub fn run(paths: Paths) -> Result<()> {
         resolver: Resolver::default(),
         store,
         engine: Engine::default(),
+        names: Names::default(),
+        tunnels: Tunnels::default(),
         active,
         undo: None,
         pushed: KernelConfig::default(),
@@ -106,16 +115,19 @@ pub fn run(paths: Paths) -> Result<()> {
     agent.sensor.go_live(&agent.paths.cgroup)?;
     deliver(db, alerts);
     let (tx, calls) = channel();
+    server::wake_on_events(agent.sensor.wakers()?, tx.clone());
     server::start(&agent.paths.socket, tx)?;
     println!("sluiced is running in {:?} mode", agent.active.mode());
 
     let (mut next_refresh, mut next_prune) = (Instant::now() + REFRESH, Instant::now());
     loop {
-        if let Ok((request, reply)) = calls.recv_timeout(TICK) {
+        let call = calls.recv_timeout(TICK);
+        // Before answering, so a reply always reflects what has already happened.
+        agent.drain();
+        if let Ok(Call::Ask(request, reply)) = call {
             let answer = agent.handle(request).unwrap_or_else(|e| Response::Error(format!("{e:#}")));
             let _ = reply.send(answer);
         }
-        agent.drain();
         if agent.undo.as_ref().is_some_and(|(_, at)| *at <= Instant::now()) {
             eprintln!("change was not confirmed, going back");
             report(agent.roll_back());
@@ -179,6 +191,19 @@ impl Agent {
     }
 
     fn drain(&mut self) {
+        // Names first, so the connections that follow can be labelled.
+        let mut packets = vec![];
+        self.sensor.drain_dns(|p| packets.push(p));
+        let mut changed = false;
+        for p in packets {
+            match self.on_dns(&p) {
+                Ok(c) => changed |= c,
+                Err(e) => eprintln!("{e:#}"),
+            }
+        }
+        if changed {
+            report(self.refresh());
+        }
         let mut events = vec![];
         self.sensor.drain(|e| events.push(e));
         match self.sensor.lost() {
@@ -190,16 +215,72 @@ impl Agent {
             }
             Err(e) => eprintln!("{e:#}"),
         }
-        for e in events {
+        for mut e in events {
+            e.domain = e.dest.and_then(|d| self.names.get(e.pid, d.ip)).map(str::to_string);
             report(self.on_event(&e));
         }
+    }
+
+    /// Returns true when a rule gained an address.
+    fn on_dns(&mut self, p: &DnsPacket) -> Result<bool> {
+        // Over TCP, two length bytes come first.
+        let message = sluice_dns::parse(if p.tcp { p.data.get(2..).unwrap_or(&[]) } else { &p.data });
+        if !p.query {
+            let Some(m) = message.filter(|m| m.answer && self.resolver.servers.contains(&p.server)) else {
+                return Ok(false);
+            };
+            for ip in &m.addresses {
+                self.names.learn(p.pid, *ip, &m.name);
+            }
+            return Ok(self.resolver.heard(&m.name, &m.addresses));
+        }
+        let name = message.as_ref().map(|m| m.name.as_str());
+        if name.is_some_and(|n| Resolver::expects(&self.active.config, n)) {
+            return Ok(false);
+        }
+        let who = if p.taint == 0 {
+            Source::Program(p.program.clone())
+        } else {
+            Source::Marked(p.taint)
+        };
+        // A two-byte TCP segment is only the length prefix.
+        let raw = if name.is_none() && p.data.len() > 2 {
+            p.data.len() as u64
+        } else {
+            0
+        };
+        let Some(found) = self.tunnels.check(who, name, raw, now()) else {
+            return Ok(false);
+        };
+        if p.taint != 0 {
+            self.sensor.stop_dns(p.taint)?;
+        }
+        self.on_event(&Event {
+            kind: Kind::DnsTunnel,
+            taint: p.taint,
+            pid: p.pid,
+            ppid: 0,
+            uid: 0,
+            program: p.program.clone(),
+            dest: None,
+            domain: Some(found.domain),
+            bytes: found.bytes,
+            file: 0,
+            denied: false,
+            approved: false,
+        })?;
+        Ok(false)
     }
 
     fn on_event(&mut self, e: &Event) -> Result<()> {
         if let Some(d) = e.dest.filter(|_| !e.approved && matches!(e.kind, Kind::Connect | Kind::Datagram)) {
             let key = Seen {
                 program: e.program.clone(),
-                dest: d.to_string(),
+                // Addresses behind one name change often, so the name alone makes a readable list.
+                dest: e
+                    .domain
+                    .as_ref()
+                    .map_or_else(|| d.to_string(), |n| format!("{n}:{} ({})", d.port, d.protocol())),
             };
             if self.seen.len() < MAX_SEEN || self.seen.contains_key(&key) {
                 *self.seen.entry(key).or_default() += 1;

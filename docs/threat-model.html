@@ -139,7 +139,7 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <h2 id="gaps">Known Linux gaps</h2>
 <ul><li>A marked program can hand data to an unrelated one through a pipe, local socket, shared memory or a memory-mapped file.</li>
 <li>Loopback is allowed by default, so a local proxy or the Docker socket can act as a relay.</li>
-<li>Lookups through the configured DNS servers are allowed, so DNS tunnelling isn't detected yet (T5).</li>
+<li>DNS tunnelling (T5) is detected, not prevented. A program that read a secret loses name lookups once they look like hidden data, which takes a few lookups, so a short secret can already be gone. Lookups made for a program by a system service such as <code>nss-resolve</code> are seen as that service's own. DNS over HTTPS is an ordinary connection and follows the normal rules.</li>
 <li>Connections and packet sockets opened before Sluice first started aren't controlled. Open packet sockets are reported in <code>sluice status</code>.</li>
 <li>Log shippers that read a marked service's log may be blocked in Guard mode unless their destination has a rule.</li>
 <li>x86 kernels are untested.</li>

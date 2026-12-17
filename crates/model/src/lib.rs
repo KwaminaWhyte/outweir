@@ -34,6 +34,8 @@ pub enum Kind {
     PacketSocket,
     Send,
     SendBlocked,
+    /// Data hidden in name lookups. Found by the agent, not the kernel.
+    DnsTunnel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,12 +47,22 @@ pub struct Dest {
 
 impl std::fmt::Display for Dest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let proto = match self.proto {
+        write!(f, "{} ({})", std::net::SocketAddr::new(self.ip, self.port), self.protocol())
+    }
+}
+
+impl Dest {
+    pub fn protocol(&self) -> &'static str {
+        match self.proto {
             6 => "tcp",
             17 => "udp",
             _ => "other",
-        };
-        write!(f, "{} ({proto})", std::net::SocketAddr::new(self.ip, self.port))
+        }
+    }
+
+    /// For people: the name if known, always with the address that was really used.
+    pub fn describe(&self, name: Option<&str>) -> String {
+        name.map_or_else(|| self.to_string(), |n| format!("{n}, {self}"))
     }
 }
 
@@ -65,6 +77,8 @@ pub struct Event {
     /// Program path, plus the script for interpreters. Never the full command line.
     pub program: String,
     pub dest: Option<Dest>,
+    /// The name `dest` was looked up as, or the domain a tunnel used. A hint, not proof.
+    pub domain: Option<String>,
     pub bytes: u64,
     pub file: u32,
     pub denied: bool,

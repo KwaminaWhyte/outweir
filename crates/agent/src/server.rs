@@ -2,19 +2,43 @@
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
+    os::fd::OwnedFd,
     os::unix::{
         fs::PermissionsExt,
         net::{UnixListener, UnixStream},
     },
     path::Path,
-    sync::mpsc::{Sender, channel},
+    sync::mpsc::{Sender, SyncSender, channel, sync_channel},
     time::Duration,
 };
 
 use anyhow::{Context, Result};
+use rustix::event::{PollFd, PollFlags, poll};
 use sluice_protocol::{MAX_REQUEST, Request, Response};
 
-pub type Call = (Request, Sender<Response>);
+/// What wakes the main loop.
+pub enum Call {
+    Ask(Request, Sender<Response>),
+    /// Kernel events are waiting. Dropping the guard asks for the next wake-up.
+    Events(#[allow(dead_code)] SyncSender<()>),
+}
+
+/// Watches the urgent queues, so the main loop reacts in microseconds without spinning.
+pub fn wake_on_events(fds: [OwnedFd; 2], calls: Sender<Call>) {
+    std::thread::spawn(move || {
+        loop {
+            let mut watched = [PollFd::new(&fds[0], PollFlags::IN), PollFd::new(&fds[1], PollFlags::IN)];
+            if poll(&mut watched, None).is_err() {
+                continue;
+            }
+            let (done, wait) = sync_channel(0);
+            if calls.send(Call::Events(done)).is_err() {
+                return;
+            }
+            let _ = wait.recv();
+        }
+    });
+}
 
 pub fn start(path: &Path, calls: Sender<Call>) -> Result<()> {
     let dir = path.parent().context("socket folder")?;
@@ -55,7 +79,7 @@ fn ask(stream: &UnixStream, calls: &Sender<Call>) -> Response {
         Err(e) => return Response::Error(format!("bad request: {e}")),
     };
     let (tx, rx) = channel();
-    let sent = calls.send((request, tx));
+    let sent = calls.send(Call::Ask(request, tx));
     match sent.ok().and_then(|()| rx.recv_timeout(Duration::from_secs(60)).ok()) {
         Some(r) => r,
         None => Response::Error("the agent did not answer".into()),

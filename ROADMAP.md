@@ -28,8 +28,9 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Email and signed webhook alerts
 - [x] Command line tool; rule changes undo themselves unless confirmed
 - [x] Attack tests pass on Ubuntu 24.04, Debian 13 and Fedora 45 (arm64)
-- [ ] Show and match destination names, not only IP addresses
-- [ ] Detect DNS tunnelling and unusual upload volume
+- [x] Show destination names, and keep rules by name up to date from real lookups
+- [x] Detect DNS tunnelling, and cut it off for programs that read a secret
+- [ ] Detect unusual upload volume
 - [ ] Follow secrets through pipes, local sockets and shared memory
 - [ ] Rules for containers
 - [ ] Attack tests pass on x86 and older kernels

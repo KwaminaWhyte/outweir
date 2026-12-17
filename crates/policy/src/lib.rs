@@ -15,6 +15,9 @@ pub struct Config {
     /// Name lookups through the servers in resolv.conf.
     #[serde(default = "yes")]
     pub allow_resolvers: bool,
+    /// Domains whose lookups are never treated as hidden data, such as spam block lists.
+    #[serde(default)]
+    pub dns_ignore: Vec<String>,
     /// Inbound ports that stay reachable in Isolate mode.
     #[serde(default = "ssh")]
     pub manage_ports: Vec<u16>,

@@ -10,6 +10,7 @@ const MAX_LIST: usize = 50;
 enum Key {
     Theft(u64),
     Blocked(String, String),
+    Tunnel(String, String),
 }
 
 #[derive(Default)]
@@ -38,6 +39,14 @@ fn add(list: &mut Vec<String>, item: String) {
     }
 }
 
+fn add_target(list: &mut Vec<String>, e: &Event) {
+    match (e.dest, &e.domain) {
+        (Some(d), name) => add(list, d.describe(name.as_deref())),
+        (None, Some(domain)) => add(list, format!("{domain} (hidden in name lookups)")),
+        _ => {}
+    }
+}
+
 fn advice(path: &str) -> &'static str {
     let has = |s: &str| path.contains(s);
     if has("/.aws/") {
@@ -63,7 +72,11 @@ impl Engine {
             return self.on_read(e, now, file);
         }
         if e.taint == 0 {
-            return if e.denied { self.on_plain_block(e, now) } else { None };
+            return match e.kind {
+                Kind::DnsTunnel => self.on_plain_tunnel(e, now),
+                _ if e.denied => self.on_plain_block(e, now),
+                _ => None,
+            };
         }
         if let Some(r) = self.reads.get_mut(&e.taint) {
             add(&mut r.programs, e.program.clone());
@@ -77,14 +90,12 @@ impl Engine {
         let i = self.theft(e, now);
         let before = i.exposure;
         add(&mut i.programs, e.program.clone());
-        if let Some(d) = e.dest {
-            add(&mut i.destinations, d.to_string());
-        }
+        add_target(&mut i.destinations, e);
         if e.denied {
             i.blocked += 1;
             i.exposure = i.exposure.max(Some(Exposure::ReadSendBlocked));
         } else {
-            if e.kind == Kind::Send {
+            if matches!(e.kind, Kind::Send | Kind::DnsTunnel) {
                 i.bytes_sent += e.bytes;
             }
             let smallest = i.files.iter().map(|f| f.size).min().unwrap_or(1).max(1);
@@ -172,7 +183,9 @@ impl Engine {
     }
 
     fn on_plain_block(&mut self, e: &Event, now: u64) -> Option<Change> {
-        let target = e.dest.map_or_else(|| "a raw network socket".to_string(), |d| d.to_string());
+        let target = e
+            .dest
+            .map_or_else(|| "a raw network socket".to_string(), |d| d.describe(e.domain.as_deref()));
         let key = Key::Blocked(e.program.clone(), target.clone());
         let fresh = !self.open.contains_key(&key);
         self.make_room();
@@ -192,6 +205,34 @@ impl Engine {
             incomplete: false,
         });
         i.blocked += 1;
+        i.updated = now;
+        Some(Change {
+            incident: i.clone(),
+            alert: fresh,
+        })
+    }
+
+    fn on_plain_tunnel(&mut self, e: &Event, now: u64) -> Option<Change> {
+        let key = Key::Tunnel(e.program.clone(), e.domain.clone().unwrap_or_default());
+        let fresh = !self.open.contains_key(&key);
+        self.make_room();
+        let i = self.open.entry(key).or_insert_with(|| Incident {
+            id: format!("{now:x}-d{:04x}", e.pid & 0xffff),
+            started: now,
+            updated: now,
+            severity: Severity::Warning,
+            title: "A program may be sending data inside name lookups".into(),
+            programs: vec![e.program.clone()],
+            files: vec![],
+            destinations: vec![],
+            bytes_sent: 0,
+            blocked: 0,
+            exposure: None,
+            advice: vec!["If you trust this domain, add it to `dns_ignore` in the config.".into()],
+            incomplete: false,
+        });
+        add_target(&mut i.destinations, e);
+        i.bytes_sent += e.bytes;
         i.updated = now;
         Some(Change {
             incident: i.clone(),
@@ -234,6 +275,7 @@ mod tests {
             uid: 0,
             program: "/usr/bin/node x.js".into(),
             dest,
+            domain: None,
             bytes,
             file: 1,
             denied,

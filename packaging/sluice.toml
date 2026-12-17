@@ -2,6 +2,9 @@
 # "guard" or "enforce". Apply changes with `sluice apply FILE`.
 mode = "learn"
 
+# Domains with many odd-looking lookups that you trust, such as spam block lists.
+# dns_ignore = ["zen.spamhaus.org"]
+
 # [[rule]]
 # name  = "API to Postgres"
 # who   = { unit = "api.service", exe = "/srv/api/bin/api" }

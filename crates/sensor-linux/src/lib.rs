@@ -7,6 +7,7 @@ use std::{
     fs::{self, File},
     hash::Hash,
     net::{IpAddr, Ipv6Addr},
+    os::fd::{AsFd, OwnedFd},
     path::{Path, PathBuf},
 };
 
@@ -19,7 +20,7 @@ use aya::{
     },
     programs::{BtfTracePoint, CgroupAttachMode, CgroupSkb, CgroupSkbAttachType, CgroupSock, CgroupSockAddr, FEntry, Lsm, links::FdLink},
 };
-use raw::{RawEvent, RawFileId, RawReader, RawSettings, RawWatch, fixed_path};
+use raw::{RawDns, RawEvent, RawFileId, RawReader, RawSettings, RawWatch, fixed_path};
 use sluice_model::{Event, FileId, Mode};
 
 /// One allow rule after names have been turned into kernel identities.
@@ -75,6 +76,18 @@ pub struct KernelConfig {
     pub manage_ports: Vec<u16>,
 }
 
+/// One name lookup or answer, as it appeared on the wire.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DnsPacket {
+    pub taint: u64,
+    pub pid: u32,
+    pub program: String,
+    pub query: bool,
+    pub tcp: bool,
+    pub server: IpAddr,
+    pub data: Vec<u8>,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lost {
     pub routine: u64,
@@ -87,6 +100,7 @@ pub struct Sensor {
     bpf: Ebpf,
     urgent: RingBuf<MapData>,
     routine: RingBuf<MapData>,
+    dns: RingBuf<MapData>,
     settings: RawSettings,
     links: PathBuf,
     /// False when packet sockets can only be stopped by ending the process.
@@ -124,6 +138,7 @@ impl Sensor {
         let lsm = use_lsm && fs::read_to_string("/sys/kernel/security/lsm").is_ok_and(|l| l.trim().split(',').any(|m| m == "bpf"));
         let urgent = RingBuf::try_from(bpf.take_map("URGENT").context("URGENT")?)?;
         let routine = RingBuf::try_from(bpf.take_map("ROUTINE").context("ROUTINE")?)?;
+        let dns = RingBuf::try_from(bpf.take_map("DNS").context("DNS")?)?;
         let settings = RawSettings {
             mode: mode as u32,
             shapes: 0,
@@ -132,6 +147,7 @@ impl Sensor {
             bpf,
             urgent,
             routine,
+            dns,
             settings,
             links,
             lsm,
@@ -198,8 +214,10 @@ impl Sensor {
         }
         let p: &mut CgroupSock = self.bpf.program_mut("on_sock_create").context("on_sock_create")?.try_into()?;
         p.load().context("loading on_sock_create")?;
-        let p: &mut CgroupSkb = self.bpf.program_mut("on_egress").context("on_egress")?.try_into()?;
-        p.load().context("loading on_egress")?;
+        for name in ["on_egress", "on_ingress"] {
+            let p: &mut CgroupSkb = self.bpf.program_mut(name).context(name)?.try_into()?;
+            p.load().with_context(|| format!("loading {name}"))?;
+        }
         Ok(())
     }
 
@@ -216,9 +234,14 @@ impl Sensor {
         let p: &mut CgroupSock = self.bpf.program_mut("on_sock_create").context("on_sock_create")?.try_into()?;
         let id = p.attach(&root, shared)?;
         pin(p.take_link(id)?.try_into()?, &self.links, "on_sock_create")?;
-        let p: &mut CgroupSkb = self.bpf.program_mut("on_egress").context("on_egress")?.try_into()?;
-        let id = p.attach(&root, CgroupSkbAttachType::Egress, shared)?;
-        pin(p.take_link(id)?.try_into()?, &self.links, "on_egress")?;
+        for (name, way) in [
+            ("on_egress", CgroupSkbAttachType::Egress),
+            ("on_ingress", CgroupSkbAttachType::Ingress),
+        ] {
+            let p: &mut CgroupSkb = self.bpf.program_mut(name).context(name)?.try_into()?;
+            let id = p.attach(&root, way, shared)?;
+            pin(p.take_link(id)?.try_into()?, &self.links, name)?;
+        }
         let pins = self.links.parent().context("pin folder")?.to_path_buf();
         remove_links(&pins, Some(&self.links))
     }
@@ -300,6 +323,24 @@ impl Sensor {
             trie.remove(&k)?;
         }
         self.save_settings()
+    }
+
+    /// Become readable when something needs attention at once.
+    pub fn wakers(&self) -> Result<[OwnedFd; 2]> {
+        Ok([self.dns.as_fd().try_clone_to_owned()?, self.urgent.as_fd().try_clone_to_owned()?])
+    }
+
+    pub fn drain_dns(&mut self, mut each: impl FnMut(DnsPacket)) {
+        for _ in 0..4096 {
+            let Some(item) = self.dns.next() else { break };
+            RawDns::read(&item).map(&mut each);
+        }
+    }
+
+    /// Refuses further lookups from every process carrying this mark, except in Learn mode.
+    pub fn stop_dns(&mut self, taint: u64) -> Result<()> {
+        let mut map: HashMap<_, u64, u8> = HashMap::try_from(self.bpf.map_mut("DNS_STOP").context("DNS_STOP")?)?;
+        Ok(map.insert(&taint, &1, 0)?)
     }
 
     /// Urgent events first, then a bounded number of routine ones.

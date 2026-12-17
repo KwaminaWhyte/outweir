@@ -1,6 +1,7 @@
 //! Memory layouts shared with `bpf/sluice.bpf.c`. Keep the two in step.
 use std::path::Path;
 
+use crate::DnsPacket;
 use anyhow::{Context, Result};
 use aya::Pod;
 use sluice_model::{Dest, Event, FileId, Kind, is_interpreter};
@@ -68,6 +69,22 @@ shared!(
     }
 );
 
+shared!(
+    struct RawDns {
+        taint: u64,
+        pid: u32,
+        len: u32,
+        query: u8,
+        tcp: u8,
+        pad: [u8; 2],
+        server: [u8; 16],
+        exe: [u8; 128],
+        args: [u8; 128],
+        data: [u8; 1024],
+        tail: u32,
+    }
+);
+
 impl From<FileId> for RawFileId {
     fn from(f: FileId) -> Self {
         Self { ino: f.ino, dev: f.dev }
@@ -102,6 +119,34 @@ fn program(exe: &str, args: &[u8]) -> String {
     }
 }
 
+/// Programs started before the agent, or by relative path, are looked up instead.
+fn exe_path(exe: &[u8], pid: u32, other: &[u8]) -> String {
+    let exe = text(exe);
+    if exe.starts_with('/') {
+        return exe;
+    }
+    std::fs::read_link(format!("/proc/{pid}/exe")).map_or_else(|_| text(other), |p| p.to_string_lossy().into_owned())
+}
+
+impl RawDns {
+    pub(crate) fn read(bytes: &[u8]) -> Option<DnsPacket> {
+        if bytes.len() < size_of::<Self>() {
+            return None;
+        }
+        // SAFETY: length checked, and every bit pattern is a valid RawDns.
+        let r = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast::<Self>()) };
+        Some(DnsPacket {
+            taint: r.taint,
+            pid: r.pid,
+            program: program(&exe_path(&r.exe, r.pid, b"unknown"), &r.args),
+            query: r.query != 0,
+            tcp: r.tcp != 0,
+            server: crate::canonical(r.server),
+            data: r.data.get(..r.len as usize)?.to_vec(),
+        })
+    }
+}
+
 impl RawEvent {
     pub(crate) fn read(bytes: &[u8]) -> Option<Event> {
         if bytes.len() < size_of::<Self>() {
@@ -120,11 +165,7 @@ impl RawEvent {
             8 => Kind::SendBlocked,
             _ => return None,
         };
-        let mut exe = text(&r.exe);
-        if !exe.starts_with('/') {
-            // Started before the agent, or run by relative path.
-            exe = std::fs::read_link(format!("/proc/{}/exe", r.pid)).map_or_else(|_| text(&r.comm), |p| p.to_string_lossy().into_owned());
-        }
+        let exe = exe_path(&r.exe, r.pid, &r.comm);
         let dest = (r.dest.port != 0 || r.dest.addr != [0; 16]).then(|| Dest {
             ip: crate::canonical(r.dest.addr),
             port: r.dest.port,
@@ -138,6 +179,7 @@ impl RawEvent {
             uid: r.uid,
             program: program(&exe, &r.args),
             dest,
+            domain: None,
             bytes: r.bytes,
             file: r.file,
             denied: r.denied != 0,
