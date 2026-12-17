@@ -22,6 +22,7 @@ impl Sluice {
         rows(
             self.machines.iter().enumerate().map(|(n, m)| {
                 let state = match (&m.lost, &m.data) {
+                    _ if m.locked => tag("Locked", Tone::Plain, t),
                     (Some(_), _) => tag("Can't reach it", Tone::Bad, t),
                     (None, None) => tag("Connecting", Tone::Plain, t),
                     (None, Some(d)) => tag(
@@ -32,6 +33,7 @@ impl Sluice {
                 };
                 let under = m.lost.clone().unwrap_or_else(|| match &m.target {
                     Target::Ssh(host) => format!("{host}, over SSH"),
+                    Target::Admin => "The agent on this computer".into(),
                     Target::Local(path) => path.display().to_string(),
                 });
                 row()

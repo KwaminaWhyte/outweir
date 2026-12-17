@@ -42,6 +42,8 @@ pub enum Job {
     Add(String),
     Keep,
     Undo,
+    /// Ask for the administrator's password, after which this machine's agent answers.
+    Unlock,
     /// Marks an incident as dealt with, or opens it again.
     Resolve(String, bool),
     /// Ask mode: allow it from now on, or keep blocking it.
@@ -52,6 +54,8 @@ pub enum News {
     Data(Box<Snapshot>),
     /// The machine can't be reached, and why.
     Lost(String),
+    /// Someone has to enter a password first. Says what went wrong the last time.
+    Locked(Option<String>),
     /// What came of a job.
     Did(Result<(), String>),
 }
@@ -87,6 +91,7 @@ fn snapshot(client: &mut Client) -> Result<Snapshot> {
 
 fn perform(client: &mut Client, job: Job) -> Result<()> {
     let request = match job {
+        Job::Unlock => return Ok(()),
         Job::Keep => Request::Confirm,
         Job::Undo => Request::Undo,
         Job::Answer(id, allow) => Request::Answer { id, allow },
@@ -117,10 +122,31 @@ fn perform(client: &mut Client, job: Job) -> Result<()> {
 }
 
 fn run(id: usize, target: Target, jobs: &Receiver<Job>, out: &UnboundedSender<(usize, News)>) {
-    let usual = Duration::from_secs(if matches!(target, Target::Local(_)) { 2 } else { 4 });
+    let usual = Duration::from_secs(if matches!(target, Target::Ssh(_)) { 4 } else { 2 });
     let mut client = Client::new(target);
-    let (mut last, mut wait) = (None, usual);
+    let (mut last, mut wait, mut why) = (None, usual, None);
     loop {
+        // A password window must never appear by itself, or again and again.
+        if client.locked() {
+            last = None;
+            if out.unbounded_send((id, News::Locked(why.take()))).is_err() {
+                return;
+            }
+            // Every job needs an answer, or the buttons stay off.
+            let Ok(job) = jobs.recv() else { return };
+            let unlock = job == Job::Unlock;
+            let did = if unlock {
+                Ok(())
+            } else {
+                Err("Unlock this machine first".to_string())
+            };
+            if out.unbounded_send((id, News::Did(did))).is_err() {
+                return;
+            }
+            if !unlock {
+                continue;
+            }
+        }
         let news = match snapshot(&mut client) {
             Ok(s) => {
                 wait = usual;
@@ -128,6 +154,10 @@ fn run(id: usize, target: Target, jobs: &Receiver<Job>, out: &UnboundedSender<(u
                     last = Some(s.clone());
                     News::Data(Box::new(s))
                 })
+            }
+            Err(e) if client.locked() => {
+                why = Some(format!("{e:#}"));
+                continue;
             }
             Err(e) => {
                 last = None;
@@ -158,4 +188,20 @@ pub fn start(id: usize, target: Target, out: UnboundedSender<(usize, News)>) -> 
     let (tx, rx) = channel();
     std::thread::spawn(move || run(id, target, &rx, &out));
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_locked_machine_answers_every_job_without_asking_for_a_password() {
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let jobs = start(0, Target::Admin, tx);
+        let mut next = || futures::executor::block_on(futures::StreamExt::next(&mut rx)).unwrap().1;
+        assert!(matches!(next(), News::Locked(None)));
+        jobs.send(Job::Keep).unwrap();
+        assert!(matches!(next(), News::Did(Err(_))));
+        assert!(matches!(next(), News::Locked(None)));
+    }
 }

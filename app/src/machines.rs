@@ -7,7 +7,6 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use sluice_client::Target;
-use sluice_protocol::SOCKET;
 
 fn home() -> Option<PathBuf> {
     if cfg!(test) {
@@ -28,17 +27,21 @@ fn file() -> Option<PathBuf> {
     Some(home()?.join(folder).join("machines.json"))
 }
 
-/// This machine first, where it can have an agent, then the saved servers.
+/// The agent on this machine, if there is one. Only root may use its socket.
+fn here() -> Option<Target> {
+    if let Some(path) = std::env::var_os("SLUICE_SOCKET") {
+        return Some(Target::Local(path.into()));
+    }
+    (cfg!(target_os = "linux") && Path::new("/usr/bin/sluiced").exists()).then_some(Target::Admin)
+}
+
+/// This machine first, then the saved servers.
 pub fn load() -> Vec<Target> {
-    let here = match std::env::var_os("SLUICE_SOCKET") {
-        Some(path) => Some(path.into()),
-        None => cfg!(target_os = "linux").then(|| SOCKET.into()),
-    };
     let saved = file()
         .and_then(|f| fs::read(f).ok())
         .and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok());
-    here.into_iter()
-        .map(Target::Local)
+    here()
+        .into_iter()
         .chain(saved.unwrap_or_default().into_iter().map(Target::Ssh))
         .collect()
 }
@@ -48,7 +51,7 @@ pub fn save(targets: &[Target]) -> Result<()> {
         .iter()
         .filter_map(|t| match t {
             Target::Ssh(host) => Some(host.as_str()),
-            Target::Local(_) => None,
+            Target::Local(_) | Target::Admin => None,
         })
         .collect();
     let file = file().context("no home folder")?;
@@ -63,7 +66,7 @@ pub fn save(targets: &[Target]) -> Result<()> {
 
 pub fn name(target: &Target) -> String {
     match target {
-        Target::Local(p) if p == Path::new(SOCKET) => "This machine".into(),
+        Target::Admin => "This machine".into(),
         Target::Local(_) => "Simulator".into(),
         Target::Ssh(host) => host.rsplit('@').next().unwrap_or(host).into(),
     }

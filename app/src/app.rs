@@ -54,6 +54,8 @@ pub struct Machine {
     pub data: Option<Snapshot>,
     /// Why it can't be reached. `data` then holds what was last known.
     pub lost: Option<String>,
+    /// It waits for an administrator's password.
+    pub locked: bool,
     pub seen: Option<Instant>,
     /// When a change that is being tried goes back.
     pub deadline: Option<Instant>,
@@ -83,14 +85,30 @@ pub fn row_of(l: &Learned) -> Row {
     (l.program.clone(), l.place.clone(), l.dest.clone())
 }
 
+/// Linux desktops read the text of a popup as markup, so a program could name itself into a link.
+pub fn literal(mut n: SystemNotification) -> SystemNotification {
+    if cfg!(target_os = "linux") {
+        n.body = n.body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").into();
+    }
+    n
+}
+
+/// Every popup goes through here.
+fn show(cx: &App, n: SystemNotification) {
+    cx.show_system_notification(literal(n));
+}
+
 /// A popup that isn't about an incident.
 pub fn popup(cx: &App, title: &'static str, body: &'static str) {
-    cx.show_system_notification(SystemNotification {
-        tag: "hello".into(),
-        title: title.into(),
-        body: body.into(),
-        actions: vec![],
-    });
+    show(
+        cx,
+        SystemNotification {
+            tag: "hello".into(),
+            title: title.into(),
+            body: body.into(),
+            actions: vec![],
+        },
+    );
 }
 
 /// One popup for everything that arrived together, about the worst of it. Several popups would
@@ -266,6 +284,7 @@ impl Sluice {
             target,
             data: None,
             lost: None,
+            locked: false,
             seen: None,
             deadline: None,
             busy: false,
@@ -286,12 +305,15 @@ impl Sluice {
                 if let Some(known) = &m.known {
                     let new: Vec<&Incident> = s.incidents.iter().filter(|i| is_open(i) && !known.contains(&i.id)).collect();
                     if let Some((worst, title)) = announce(&m.name, &new) {
-                        cx.show_system_notification(SystemNotification {
-                            tag: format!("{id}/{}", worst.id).into(),
-                            title: title.into(),
-                            body: worst.title.clone().into(),
-                            actions: vec![],
-                        });
+                        show(
+                            cx,
+                            SystemNotification {
+                                tag: format!("{id}/{}", worst.id).into(),
+                                title: title.into(),
+                                body: plain(&worst.title).into(),
+                                actions: vec![],
+                            },
+                        );
                     }
                 }
                 // The window shows the ones that were already waiting when the app opened.
@@ -299,7 +321,7 @@ impl Sluice {
                 if m.known.is_some()
                     && let Some(p) = popup_for(id, &m.name, &new)
                 {
-                    cx.show_system_notification(p);
+                    show(cx, p);
                 }
                 let open: HashSet<String> = s.status.questions.iter().map(|q| q.id.clone()).collect();
                 for gone in m.asked.difference(&open) {
@@ -308,7 +330,10 @@ impl Sluice {
                 m.asked = open;
                 m.known = Some(ids);
                 m.deadline = s.status.confirm_seconds_left.map(|n| Instant::now() + Duration::from_secs(n));
-                (m.lost, m.seen, m.data) = (None, Some(Instant::now()), Some(*s));
+                (m.locked, m.lost, m.seen, m.data) = (false, None, Some(Instant::now()), Some(*s));
+            }
+            News::Locked(why) => {
+                (m.locked, m.busy, m.data, m.lost, m.deadline) = (true, false, None, why, None);
             }
             News::Lost(why) => {
                 m.lost = Some(why);
@@ -325,16 +350,19 @@ impl Sluice {
     }
 
     /// The number of critical incidents on every machine, and one line about how things are.
+    #[cfg(any(test, target_os = "macos"))]
     pub fn headline(&self) -> (usize, String) {
         let open = |m: &Machine| m.data.as_ref().map_or(0, |d| d.incidents.iter().filter(|i| is_open(i)).count());
         let total = self.machines.iter().map(open).sum();
-        let lost = self.machines.iter().filter(|m| m.lost.is_some()).count();
+        let locked = self.machines.iter().filter(|m| m.locked).count();
+        let lost = self.machines.iter().filter(|m| m.lost.is_some() && !m.locked).count();
         let waiting: usize = self.machines.iter().map(Machine::questions).sum();
         let text = match self.machines.as_slice() {
             [] => "No machines yet".into(),
             _ if total > 0 => format!("{} to look at", count(total, "critical incident")),
             _ if waiting > 0 => format!("{} to answer", count(waiting, "question")),
             _ if lost > 0 => format!("{} can't be reached", count(lost, "machine")),
+            _ if locked > 0 => format!("{} locked", count(locked, "machine")),
             all if all.iter().any(|m| m.data.is_none()) => "Connecting".into(),
             all => format!("{}, nothing critical", count(all.len(), "machine")),
         };
@@ -342,6 +370,7 @@ impl Sluice {
     }
 
     /// Opens the first machine with a critical incident, or one that can't be reached.
+    #[cfg(any(test, target_os = "macos"))]
     pub fn go_to_trouble(&mut self, cx: &mut Context<Self>) {
         let open = |m: &Machine| m.data.as_ref().is_some_and(|d| d.incidents.iter().any(is_open));
         if let Some(n) = self.machines.iter().position(open) {
@@ -422,6 +451,14 @@ impl Sluice {
             m.busy = m.jobs.send(job).is_ok();
         }
         cx.notify();
+    }
+
+    /// Opens the system's password window.
+    pub fn unlock(&mut self, cx: &mut Context<Self>) {
+        if let Some(m) = self.machines.get_mut(self.current) {
+            (m.locked, m.lost) = (false, None);
+        }
+        self.send(Job::Unlock, cx);
     }
 
     pub fn resolve(&mut self, id: String, resolved: bool, cx: &mut Context<Self>) {

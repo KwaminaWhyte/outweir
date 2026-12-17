@@ -20,6 +20,8 @@ use gpui::{
 use gpui_component::Root;
 use kit::Tokens;
 
+const ID: &str = "com.addens.sluice";
+
 actions!(sluice, [Quit, Hide]);
 
 fn shortcuts(cx: &mut App) {
@@ -38,9 +40,14 @@ fn shortcuts(cx: &mut App) {
 }
 
 fn main() {
+    let screen = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    if cfg!(target_os = "linux") && !screen("WAYLAND_DISPLAY") && !screen("DISPLAY") {
+        eprintln!("Sluice needs a desktop to show its window. On a server, use `sluice` instead.");
+        std::process::exit(1);
+    }
     gpui_platform::application().with_assets(assets::Assets).run(|cx: &mut App| {
         gpui_component::init(cx);
-        cx.set_app_identity("com.addens.sluice", "Sluice");
+        cx.set_app_identity(ID, "Sluice");
         Tokens::apply(cx.window_appearance(), None, cx);
         shortcuts(cx);
         let options = WindowOptions {
@@ -56,6 +63,8 @@ fn main() {
             } else {
                 WindowBackgroundAppearance::Blurred
             },
+            // Matches the .desktop file, which is how Linux finds the icon and name.
+            app_id: Some(ID.into()),
             ..Default::default()
         };
         let opened = cx.open_window(options, |window, cx| {

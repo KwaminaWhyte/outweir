@@ -7,10 +7,11 @@ mod rules;
 
 use std::time::Instant;
 
-use gpui::{AnyElement, Context, Div, FontWeight, SharedString, Window, WindowControlArea, div, prelude::*, px};
+use gpui::{AnyElement, Context, Decorations, Div, FontWeight, Pixels, SharedString, Window, WindowControlArea, div, prelude::*, px};
 use gpui_component::{
-    Sizable,
+    Sizable, TitleBar,
     button::{Button, ButtonVariants},
+    window_corner_radii,
 };
 use gpui_kit_assets::IconName;
 use sluice_model::Mode;
@@ -71,7 +72,7 @@ impl Sluice {
             .into_any_element()
     }
 
-    fn sidebar(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+    fn sidebar(&self, round: Pixels, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let data = self.data();
         let critical = data.map_or(0, |d| d.incidents.iter().filter(|i| is_open(i)).count());
         let new = data.map_or(0, |d| d.learned.len());
@@ -80,6 +81,7 @@ impl Sluice {
             None => ("No machine yet".into(), "Add one to start".into(), Tone::Plain),
             Some(m) => {
                 let (under, tone) = match (&m.lost, &m.data) {
+                    _ if m.locked => ("Locked", Tone::Plain),
                     (Some(_), _) => ("Can't reach it", Tone::Bad),
                     (None, None) => ("Connecting", Tone::Plain),
                     (None, Some(d)) => (
@@ -95,6 +97,7 @@ impl Sluice {
             .flex_none()
             .h_full()
             .bg(t.side)
+            .rounded_bl(round)
             .border_r_1()
             .border_color(t.line)
             .child(
@@ -198,7 +201,7 @@ impl Sluice {
     }
 
     /// For pages that need data: what to show when there is none.
-    fn waiting(&self, t: Tokens) -> AnyElement {
+    fn waiting(&self, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
         match self.machine() {
             None => empty(
                 IconName::Server,
@@ -206,6 +209,17 @@ impl Sluice {
                 "Add a server on the Machines page. Sluice connects with your own SSH access.",
                 t,
             ),
+            Some(m) if m.locked => {
+                let text = "Sluice guards every account on this computer, so seeing and changing it takes an administrator's password.";
+                empty(IconName::Lock, "Locked", text, t)
+                    .when_some(m.lost.clone(), |c, why| c.child(div().text_color(t.warn).child(why)))
+                    .child(
+                        Button::new("unlock")
+                            .primary()
+                            .label("Unlock")
+                            .on_click(cx.listener(|this, _, _, cx| this.unlock(cx))),
+                    )
+            }
             Some(m) => match &m.lost {
                 Some(why) => empty(
                     IconName::Unplug,
@@ -234,19 +248,24 @@ impl Render for Sluice {
         let t = Tokens::get(cx);
         let page = match self.page {
             Page::Machines => self.machines_page(t, cx).into_any_element(),
-            _ if self.data().is_none() => self.waiting(t),
+            _ if self.data().is_none() => self.waiting(t, cx),
             Page::Overview => self.overview_page(t, cx).into_any_element(),
             Page::Incidents => self.incidents_page(t, cx).into_any_element(),
             Page::Review => self.review_page(t, cx).into_any_element(),
             Page::Rules => self.rules_page(window, t, cx).into_any_element(),
         };
-        row()
+        // Some Linux desktops leave the title bar to the app.
+        let bare = matches!(window.window_decorations(), Decorations::Client { .. });
+        let round = window_corner_radii(window, cx);
+        let body = row()
             .items_stretch()
-            .size_full()
+            .flex_1()
+            .min_h_0()
+            .w_full()
             .text_color(t.ink)
             .text_size(px(TEXT))
             .line_height(px(LEAD * 1.3))
-            .child(self.sidebar(t, cx))
+            .child(self.sidebar(round.bottom_left, t, cx))
             .child(
                 col()
                     .relative()
@@ -254,6 +273,7 @@ impl Render for Sluice {
                     .min_w_0()
                     .h_full()
                     .bg(t.canvas)
+                    .rounded_br(round.bottom_right)
                     // The window can be dragged by its top edge. Underneath, so it never covers a button.
                     .child(
                         div()
@@ -266,6 +286,13 @@ impl Render for Sluice {
                     )
                     .children(self.banners(t, cx).into_iter().map(|(id, b)| reveal(id, 56., b)))
                     .child(enter(("page", self.page as usize), 8., col().flex_1().min_h_0().child(page))),
-            )
+            );
+        col()
+            .size_full()
+            .when(bare, |c| {
+                let name = div().w_full().text_center().text_color(t.mute).text_size(px(SMALL)).child("Sluice");
+                c.child(TitleBar::new().bg(t.side).border_color(t.line).child(name))
+            })
+            .child(body)
     }
 }

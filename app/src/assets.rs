@@ -13,6 +13,7 @@ icon_assets!(
         CircleAlert,
         Copy,
         ListChecks,
+        Lock,
         ScrollText,
         Server,
         ShieldAlert,

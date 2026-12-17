@@ -115,6 +115,8 @@ impl Tokens {
             theme.mono_font_size = px(SMALL);
             theme.radius = px(ROUND - 3.);
             theme.shadow = false;
+            // Only drawn where the app draws its own window frame.
+            theme.window_radius = px(ROUND);
             let c = &mut theme.colors;
             (c.background, c.foreground, c.border, c.input) = (t.panel, t.ink, t.line, t.line);
             (c.muted, c.muted_foreground, c.ring, c.caret) = (t.fill, t.mute, t.accent, t.accent);

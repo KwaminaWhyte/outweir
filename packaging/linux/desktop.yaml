@@ -1,0 +1,27 @@
+# The desktop app. Read by packaging/linux/build.sh.
+name: sluice-desktop
+arch: ${ARCH}
+version: ${VERSION}
+maintainer: Sluice contributors <noreply@github.com>
+homepage: https://github.com/KwaminaWhyte/sluice
+description: |
+  Desktop app for Sluice, which stops programs sending data to places you haven't approved.
+  Manages the agent on this computer, and servers you reach over SSH.
+license: Apache-2.0
+section: admin
+contents:
+  - { src: target-linux/sluice-app, dst: /usr/bin/sluice-app, file_info: { mode: 0755 } }
+  - { src: packaging/linux/com.addens.sluice.desktop, dst: /usr/share/applications/com.addens.sluice.desktop }
+  - { src: packaging/linux/com.addens.sluice.policy, dst: /usr/share/polkit-1/actions/com.addens.sluice.policy }
+  - { src: target-linux/icon-128.png, dst: /usr/share/icons/hicolor/128x128/apps/com.addens.sluice.png }
+  - { src: target-linux/icon-256.png, dst: /usr/share/icons/hicolor/256x256/apps/com.addens.sluice.png }
+  - { src: target-linux/icon-512.png, dst: /usr/share/icons/hicolor/512x512/apps/com.addens.sluice.png }
+  - { src: LICENSE, dst: /usr/share/doc/sluice-desktop/LICENSE }
+# Most libraries are loaded while it runs, so `ldd` doesn't list them.
+overrides:
+  deb:
+    depends: ["libc6 (>= 2.35)", libxkbcommon0, libxkbcommon-x11-0, libxcb1, libwayland-client0, libwayland-egl1, libegl1, fonts-dejavu-core]
+    recommends: [sluice, "pkexec | policykit-1", libvulkan1, mesa-vulkan-drivers, openssh-client]
+  rpm:
+    depends: ["glibc >= 2.35", libxkbcommon, libxkbcommon-x11, libxcb, libwayland-client, libwayland-egl, libglvnd-egl, dejavu-sans-fonts, dejavu-sans-mono-fonts]
+    recommends: [sluice, polkit, vulkan-loader, mesa-vulkan-drivers, openssh-clients]

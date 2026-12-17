@@ -168,6 +168,18 @@ fn special_states_draw() {
     s.act(|this, _, cx| this.hear(1, News::Lost("Permission denied (publickey)".into()), cx));
     s.shot("never-reached");
 
+    let mut s = Stage::new(vec![Target::Admin], false);
+    s.act(|this, _, cx| this.hear(1, News::Locked(None), cx));
+    s.shot("locked");
+    s.act(|this, _, cx| {
+        assert_eq!(this.headline().1, "1 machine locked");
+        this.unlock(cx);
+        assert_eq!(this.headline().1, "Connecting");
+    });
+    assert_eq!(asked(), Some(Job::Unlock));
+    s.act(|this, _, cx| this.hear(1, News::Locked(Some("The password window was closed.".into())), cx));
+    s.shot("locked-refused");
+
     let mut s = Stage::with(Story::Busy, false);
     s.act(|this, _, cx| {
         let mut p = picture(Story::Busy, 30);
@@ -385,4 +397,12 @@ fn a_popup_offers_yes_only_when_it_is_safe() {
     let p = crate::app::popup_for(1, "web-1", &[&fake]).unwrap();
     assert!(!p.title.contains('\n') && !p.title.contains('\u{202e}') && p.title.chars().count() < 120);
     assert_eq!(p.body.lines().count(), 2);
+}
+
+#[test]
+fn a_program_name_cannot_put_a_link_in_a_popup() {
+    let mut fake = Story::Busy.questions(60)[0].clone();
+    fake.program = "/opt/<a href=\"https://evil.example\">x</a>".into();
+    let p = crate::app::literal(crate::app::popup_for(1, "web-1", &[&fake]).unwrap());
+    assert_eq!(p.body.contains('<'), !cfg!(target_os = "linux"), "{}", p.body);
 }

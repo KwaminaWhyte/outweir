@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sluice
+Comment=See and control which programs send data where
+Exec=sluice-app
+Icon=com.addens.sluice
+Categories=System;Security;
+Keywords=firewall;security;network;privacy;
+StartupWMClass=com.addens.sluice
+SingleMainWindow=true
