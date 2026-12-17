@@ -35,6 +35,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [ ] Follow secrets through shared memory, and through loopback connections
 - [x] Rules for Docker and Podman containers, by name
 - [x] Show which service or container a program ran in, and suggest rules for it
+- [x] List secret files that nothing watches, and never suggest allowing a place data was stolen to
 - [ ] Rules for Kubernetes pods
 - [x] Attack tests pass on x86 (Ubuntu 26.04, kernel 7.0), with and without BPF LSM
 - [ ] Attack tests pass on older kernels
