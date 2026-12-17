@@ -155,6 +155,7 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <li>A newly created secret file isn't watched for up to 5 seconds.</li>
 <li>Upload warnings come after the fact, once a program passes 100 MB in an hour to one place. Slow uploads, or uploads split across many places, stay under it. An approved destination isn't judged until it has a day of history. Replies to incoming connections aren't counted, and neither are connections opened before Sluice first started.</li>
 <li>A container rule covers everything in that container, not one program. Names that only exist inside Docker's own DNS can't be used as <code>host</code>, because a program in the container could fake the answer. Use <code>container</code> instead.</li>
+<li>The service or container shown for a program is found just after the event, so one that lived for a moment can be missing. Services that a user runs themselves aren't named, because users can choose any name.</li>
 <li>A service or container that starts is recognised within about 100 ms. A connection made sooner can be refused in Enforce mode.</li>
 <li>The AI can still be wrong or talked into a misleading explanation. The recorded facts are always shown above it.</li>
 <li>The package check knows only what is in lockfiles and public lists, so a new malicious package is missed until someone reports it.</li></ul>

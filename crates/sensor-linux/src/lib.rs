@@ -91,6 +91,8 @@ pub struct DnsPacket {
 /// Bytes one program sent to one address and port since the last look. Loopback isn't counted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Upload {
+    /// The kernel's ID for the service or container it ran in.
+    pub group: u64,
     pub pid: u32,
     pub program: String,
     pub dest: Dest,
@@ -394,7 +396,7 @@ impl Sensor {
         let new = |(k, u): &(RawFlow, RawUpload)| {
             // A smaller total means the kernel dropped the old entry and started again.
             let old = before.get(k).copied().filter(|b| *b <= u.bytes).unwrap_or(0);
-            (u.bytes > old).then(|| u.describe(u.bytes - old))
+            (u.bytes > old).then(|| u.describe(k.cgroup, u.bytes - old))
         };
         Ok(rows.iter().filter_map(new).collect())
     }

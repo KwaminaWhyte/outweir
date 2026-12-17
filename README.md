@@ -26,6 +26,7 @@ sluice status
 sluice learned         # destinations without a rule
 sluice mode guard      # undoes itself in 5 minutes unless you run: sluice confirm
 sluice incidents
+sluice resolve ID      # marks it as dealt with; new activity opens it again
 sluice explain ID      # optional AI help from your own provider; shows what is sent first
 sluice suggest         # turns learned destinations into rules to review
 sluice packages DIR    # known malicious or vulnerable packages; works without the agent

@@ -21,6 +21,14 @@ pub struct Container {
 }
 
 impl Container {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.names.first().map(String::as_str)
+    }
+
     /// `pattern` may end in `*`, for example `shop-api-*`.
     pub fn matches(&self, pattern: &str) -> bool {
         match pattern.strip_suffix('*') {

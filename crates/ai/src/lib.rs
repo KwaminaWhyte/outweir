@@ -190,6 +190,8 @@ mod tests {
             blocked: 2,
             exposure: Some(Exposure::ReadSendBlocked),
             advice: vec![],
+            places: vec![],
+            resolved: false,
             incomplete: false,
         }
     }

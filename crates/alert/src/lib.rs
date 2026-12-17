@@ -23,6 +23,9 @@ pub struct Alert {
     pub severity: Severity,
     pub title: String,
     pub program: String,
+    /// The service or container it ran in, if known.
+    #[serde(default)]
+    pub place: Option<String>,
     pub destination: Option<String>,
     pub time: u64,
 }
@@ -35,6 +38,7 @@ impl Alert {
             severity: i.severity,
             title: i.title.clone(),
             program: i.programs.last().cloned().unwrap_or_default(),
+            place: i.places.last().cloned(),
             destination: i.destinations.last().cloned(),
             time: i.updated,
         }
@@ -42,8 +46,9 @@ impl Alert {
 
     fn text(&self) -> String {
         let to = self.destination.as_deref().unwrap_or("none recorded");
+        let place = self.place.as_ref().map(|p| format!(" in {p}")).unwrap_or_default();
         format!(
-            "{}\n\nMachine: {}\nProgram: {}\nDestination: {to}\n\nOn that machine, run: sluice show {}\n",
+            "{}\n\nMachine: {}\nProgram: {}{place}\nDestination: {to}\n\nOn that machine, run: sluice show {}\n",
             self.title, self.machine, self.program, self.incident
         )
     }

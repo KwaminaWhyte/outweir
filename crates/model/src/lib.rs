@@ -81,6 +81,10 @@ pub struct Event {
     pub dest: Option<Dest>,
     /// The name `dest` was looked up as, or the domain a tunnel used. A hint, not proof.
     pub domain: Option<String>,
+    /// The kernel's ID for the service or container it ran in. Zero when unknown.
+    pub group: u64,
+    /// The same as a name, such as `api.service` or `container shop-api-1`.
+    pub place: Option<String>,
     pub bytes: u64,
     pub file: u32,
     pub denied: bool,
@@ -125,6 +129,12 @@ pub struct Incident {
     pub blocked: u64,
     pub exposure: Option<Exposure>,
     pub advice: Vec<String>,
+    /// Services and containers the programs ran in.
+    #[serde(default)]
+    pub places: Vec<String>,
+    /// Someone marked it as dealt with. New activity clears this.
+    #[serde(default)]
+    pub resolved: bool,
     /// True when events were lost while this incident was open.
     pub incomplete: bool,
 }
@@ -148,6 +158,9 @@ impl Incident {
             "warning"
         };
         let mut out = format!("{level}  {}\n{}\n\n", self.id, self.title);
+        if self.resolved {
+            out += "Marked as dealt with.\n\n";
+        }
         if self.incomplete {
             out += "Some events are missing, so this may not be the full picture.\n\n";
         }
@@ -160,6 +173,7 @@ impl Incident {
             self.blocked
         );
         out.extend(self.programs.iter().map(|p| format!("Program   {p}\n")));
+        out.extend(self.places.iter().map(|p| format!("Ran in    {p}\n")));
         out.extend(self.destinations.iter().map(|d| format!("To        {d}\n")));
         for f in &self.files {
             let keys = if f.keys.is_empty() {
@@ -176,6 +190,9 @@ impl Incident {
         out
     }
 }
+
+/// Starts the name of a place that is a container.
+pub const CONTAINER: &str = "container ";
 
 /// Stands in for a destination when a program opens a socket that has none.
 pub const RAW_SOCKET: &str = "a raw network socket";

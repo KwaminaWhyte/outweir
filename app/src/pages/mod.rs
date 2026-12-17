@@ -13,10 +13,10 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 use gpui_kit_assets::IconName;
-use sluice_model::{Mode, Severity};
+use sluice_model::Mode;
 
 use crate::{
-    app::{Page, Sluice},
+    app::{Page, Sluice, is_open},
     kit::{LEAD, ROUND, SIDE, SMALL, TEXT, Tokens, Tone, banner, col, empty, icon, row},
     link::Job,
 };
@@ -67,7 +67,7 @@ impl Sluice {
 
     fn sidebar(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let data = self.data();
-        let critical = data.map_or(0, |d| d.incidents.iter().filter(|i| i.severity == Severity::Critical).count());
+        let critical = data.map_or(0, |d| d.incidents.iter().filter(|i| is_open(i)).count());
         let new = data.map_or(0, |d| d.learned.len());
         let (name, under, tone): (SharedString, SharedString, Tone) = match self.machine() {
             None => ("No machine yet".into(), "Add one to start".into(), Tone::Plain),

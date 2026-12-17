@@ -1,15 +1,20 @@
 use gpui::{ClipboardItem, Context, Div, FontWeight, div, prelude::*, px};
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::{
+    Disableable,
+    button::{Button, ButtonVariants},
+};
 use gpui_kit_assets::IconName;
 use sluice_model::{Exposure, Incident, Mode, Severity};
 
 use crate::{
-    app::{Sluice, now},
+    app::{Sluice, is_open, now},
     kit::{LEAD, PAD, READ, SMALL, TITLE, Tokens, Tone, ago, bytes, code, col, count, empty, heading, icon, panel, quiet, row, tag},
 };
 
-fn level(i: &Incident, t: Tokens) -> Div {
-    if i.severity == Severity::Critical {
+pub fn level(i: &Incident, t: Tokens) -> Div {
+    if i.resolved {
+        tag("Dealt with", Tone::Plain, t)
+    } else if i.severity == Severity::Critical {
         tag("Critical", Tone::Bad, t)
     } else {
         tag("Warning", Tone::Warn, t)
@@ -64,6 +69,8 @@ impl Sluice {
         let isolated = self.data().is_some_and(|d| d.status.mode == Mode::Isolate);
         let report = i.report();
         let text = summary(i);
+        let (id, resolved) = (i.id.clone(), i.resolved);
+        let busy = self.machine().is_none_or(|m| m.busy || m.lost.is_some());
         col()
             .id("incident")
             .flex_1()
@@ -99,7 +106,7 @@ impl Sluice {
                     .child(
                         row()
                             .gap_2()
-                            .when(i.severity == Severity::Critical && !isolated, |r| {
+                            .when(is_open(i) && !isolated, |r| {
                                 r.child(
                                     Button::new("isolate")
                                         .danger()
@@ -107,6 +114,12 @@ impl Sluice {
                                         .on_click(cx.listener(|this, _, window, cx| this.set_mode(Mode::Isolate, window, cx))),
                                 )
                             })
+                            .child(
+                                Button::new("resolve")
+                                    .label(if resolved { "Open again" } else { "Mark as dealt with" })
+                                    .disabled(busy)
+                                    .on_click(cx.listener(move |this, _, _, cx| this.resolve(id.clone(), !resolved, cx))),
+                            )
                             .child(Button::new("copy").label("Copy report").on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(report.clone()));
                             })),
@@ -161,7 +174,8 @@ impl Sluice {
                     })
                     .when(!i.programs.is_empty(), |c| {
                         c.child(section("Programs, first to last", lines(&i.programs, t)))
-                    }),
+                    })
+                    .when(!i.places.is_empty(), |c| c.child(section("Where they ran", lines(&i.places, t)))),
             )
     }
 
@@ -209,7 +223,7 @@ impl Sluice {
                                     .child(level(i, t))
                                     .child(quiet(ago(now(), i.updated), t).text_size(px(SMALL))),
                             )
-                            .child(div().child(i.title.clone()))
+                            .child(div().when(i.resolved, |d| d.text_color(t.mute)).child(i.title.clone()))
                             .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)))
                     })),
             )

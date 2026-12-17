@@ -22,6 +22,7 @@ enum Key {
 struct Reads {
     files: Vec<SecretFile>,
     programs: Vec<String>,
+    places: Vec<String>,
 }
 
 #[derive(Default)]
@@ -41,6 +42,12 @@ pub struct Change {
 fn add(list: &mut Vec<String>, item: String) {
     if list.len() < MAX_LIST && !list.contains(&item) {
         list.push(item);
+    }
+}
+
+fn add_place(list: &mut Vec<String>, e: &Event) {
+    if let Some(p) = &e.place {
+        add(list, p.clone());
     }
 }
 
@@ -104,6 +111,7 @@ impl Engine {
         }
         if let Some(r) = self.reads.get_mut(&e.taint) {
             add(&mut r.programs, e.program.clone());
+            add_place(&mut r.places, e);
         }
         // A rule covers this destination, so it isn't treated as theft.
         if e.approved {
@@ -114,6 +122,7 @@ impl Engine {
         let i = self.theft(e, now);
         let before = i.exposure;
         add(&mut i.programs, e.program.clone());
+        add_place(&mut i.places, e);
         add_target(&mut i.destinations, e);
         if e.denied {
             i.blocked += 1;
@@ -148,6 +157,7 @@ impl Engine {
         }
         let r = self.reads.entry(e.taint).or_default();
         add(&mut r.programs, e.program.clone());
+        add_place(&mut r.places, e);
         let found = (e.kind == Kind::SecretRead).then(|| file(e.file)).flatten()?;
         let decoy = found.decoy;
         if r.files.len() < MAX_LIST && !r.files.iter().any(|f| f.path == found.path) {
@@ -199,6 +209,8 @@ impl Engine {
                 .filter(|f| !f.decoy)
                 .map(|f| format!("{}: {}", f.path, advice(&f.path)))
                 .collect(),
+            places: reads.places.clone(),
+            resolved: false,
             incomplete: reads.files.is_empty(),
         });
         i.updated = now;
@@ -226,9 +238,12 @@ impl Engine {
             blocked: 0,
             exposure: None,
             advice: vec!["If this is expected, add a rule for it.".into()],
+            places: vec![],
+            resolved: false,
             incomplete: false,
         });
         i.blocked += 1;
+        add_place(&mut i.places, e);
         i.updated = now;
         Some(Change {
             incident: i.clone(),
@@ -253,8 +268,11 @@ impl Engine {
             blocked: 0,
             exposure: None,
             advice: vec![advice.into()],
+            places: vec![],
+            resolved: false,
             incomplete: false,
         });
+        add_place(&mut i.places, e);
         add_target(&mut i.destinations, e);
         i.bytes_sent += e.bytes;
         i.updated = now;
@@ -300,6 +318,8 @@ mod tests {
             program: "/usr/bin/node x.js".into(),
             dest,
             domain: None,
+            group: 0,
+            place: None,
             bytes,
             file: 1,
             denied,

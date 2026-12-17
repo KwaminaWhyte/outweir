@@ -54,6 +54,7 @@ shared!(
         ns: u64,
         taint: u64,
         bytes: u64,
+        cgroup: u64,
         pid: u32,
         uid: u32,
         ppid: u32,
@@ -178,8 +179,9 @@ impl From<RawDest> for Dest {
 }
 
 impl RawUpload {
-    pub(crate) fn describe(&self, bytes: u64) -> Upload {
+    pub(crate) fn describe(&self, group: u64, bytes: u64) -> Upload {
         Upload {
+            group,
             pid: self.pid,
             program: program(&exe_path(&self.exe, self.pid, b"unknown"), &self.args),
             dest: self.dest.into(),
@@ -218,6 +220,8 @@ impl RawEvent {
             program: program(&exe, &r.args),
             dest,
             domain: None,
+            group: r.cgroup,
+            place: None,
             bytes: r.bytes,
             file: r.file,
             denied: r.denied != 0,

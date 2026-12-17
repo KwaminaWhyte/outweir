@@ -20,6 +20,8 @@ pub struct Queued {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Seen {
     pub program: String,
+    /// The service or container it ran in. Empty when it has none.
+    pub place: String,
     pub dest: String,
 }
 
@@ -33,7 +35,9 @@ impl Store {
         c.execute_batch(
             "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
              CREATE TABLE IF NOT EXISTS incident (id TEXT PRIMARY KEY, updated INTEGER NOT NULL, body TEXT NOT NULL);
-             CREATE TABLE IF NOT EXISTS observed (program TEXT, dest TEXT, count INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (program, dest));
+             DROP TABLE IF EXISTS observed;
+             CREATE TABLE IF NOT EXISTS seen (program TEXT, place TEXT, dest TEXT, count INTEGER NOT NULL, last INTEGER NOT NULL,
+                PRIMARY KEY (program, place, dest));
              CREATE TABLE IF NOT EXISTS upload (program TEXT, dest TEXT, hour INTEGER, bytes INTEGER NOT NULL, PRIMARY KEY (program, dest, hour));
              CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, channel TEXT NOT NULL, body TEXT NOT NULL,
                 attempts INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL, error TEXT);
@@ -50,8 +54,10 @@ impl Store {
         Ok(())
     }
 
-    pub fn has_incident(&self, id: &str) -> Result<bool> {
-        Ok(self.0.prepare("SELECT 1 FROM incident WHERE id = ?1")?.exists([id])?)
+    pub fn incident(&self, id: &str) -> Result<Option<Incident>> {
+        let mut q = self.0.prepare("SELECT body FROM incident WHERE id = ?1")?;
+        let body = q.query_map([id], |r| r.get::<_, String>(0))?.next().transpose()?;
+        Ok(body.map(|b| serde_json::from_str(&b)).transpose()?)
     }
 
     pub fn incidents(&self, limit: u32) -> Result<Vec<Incident>> {
@@ -66,8 +72,8 @@ impl Store {
         let tx = self.0.transaction()?;
         for (s, n) in seen {
             tx.execute(
-                "INSERT INTO observed VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET count = count + ?3, last = ?4",
-                params![s.program, s.dest, *n as i64, now as i64],
+                "INSERT INTO seen VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO UPDATE SET count = count + ?4, last = ?5",
+                params![s.program, s.place, s.dest, *n as i64, now as i64],
             )?;
         }
         tx.commit()?;
@@ -77,14 +83,15 @@ impl Store {
     pub fn observed(&self) -> Result<Vec<(Seen, u64)>> {
         let mut q = self
             .0
-            .prepare("SELECT program, dest, count FROM observed ORDER BY count DESC LIMIT 1000")?;
+            .prepare("SELECT program, place, dest, count FROM seen ORDER BY count DESC LIMIT 1000")?;
         let rows = q.query_map([], |r| {
             Ok((
                 Seen {
                     program: r.get(0)?,
-                    dest: r.get(1)?,
+                    place: r.get(1)?,
+                    dest: r.get(2)?,
                 },
-                r.get::<_, i64>(2)? as u64,
+                r.get::<_, i64>(3)? as u64,
             ))
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -182,7 +189,7 @@ impl Store {
     pub fn prune(&self, now: u64) -> Result<()> {
         let old = now as i64 - KEEP_SECONDS;
         self.0.execute("DELETE FROM incident WHERE updated < ?1", [old])?;
-        self.0.execute("DELETE FROM observed WHERE last < ?1", [old])?;
+        self.0.execute("DELETE FROM seen WHERE last < ?1", [old])?;
         let hour = (now / 3600).saturating_sub(KEEP_HOURS);
         self.0.execute("DELETE FROM upload WHERE hour < ?1", [hour as i64])?;
         Ok(())
@@ -212,6 +219,7 @@ mod tests {
         let mut s = Store::setup(Connection::open_in_memory().unwrap()).unwrap();
         let seen = Seen {
             program: "/bin/a".into(),
+            place: "a.service".into(),
             dest: "x".into(),
         };
         s.observe([(&seen, &2)].into_iter(), 10).unwrap();

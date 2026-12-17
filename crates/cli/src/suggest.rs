@@ -19,7 +19,7 @@ pub fn print(list: &[Learned], ai: bool, yes: bool) -> Result<()> {
         "# Suggested by `sluice suggest` from what was seen. Delete anything you don't recognise,\n# add the rest to the config, then run `sluice apply FILE`.\n"
     );
     for (n, l) in list.iter().enumerate() {
-        println!("# {}  ->  {}, seen {} times", l.program, l.dest, l.count);
+        println!("# {}  ->  {}, seen {} times", l.who(), l.dest, l.count);
         let note = notes.iter().find(|x| x.number == n);
         if let Some(note) = note {
             println!("# AI, may be wrong: {}. {}", crate::ai::word(note.verdict), note.reason);
@@ -28,7 +28,7 @@ pub fn print(list: &[Learned], ai: bool, yes: bool) -> Result<()> {
             println!("# Enforce mode refuses this. If you trust the program, add it to `packet_programs`.\n");
             continue;
         }
-        let Some(mut rule) = suggest(&l.program, &l.dest) else {
+        let Some(mut rule) = suggest(&l.program, &l.place, &l.dest) else {
             println!("# No rule could be written for this one.\n");
             continue;
         };

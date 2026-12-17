@@ -91,7 +91,7 @@ struct rule_key {
     __u32 tail;
 } __attribute__((packed));
 struct event {
-    __u64 ns, taint, bytes;
+    __u64 ns, taint, bytes, cgroup;
     __u32 pid, uid, ppid, file;
     __u8 kind, denied, approved, pad;
     struct dest dest;
@@ -224,6 +224,7 @@ static __always_inline void emit(__u8 kind, __u8 denied, __u8 approved, __u64 ta
     e->ns = now;
     e->taint = taint;
     e->bytes = bytes;
+    e->cgroup = bpf_get_current_cgroup_id();
     e->pid = pid;
     e->uid = (__u32)bpf_get_current_uid_gid();
     e->ppid = BPF_CORE_READ(task, real_parent, tgid);

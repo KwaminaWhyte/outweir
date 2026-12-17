@@ -1,18 +1,18 @@
 use gpui::{Context, FontWeight, div, prelude::*, px};
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_kit_assets::IconName;
-use sluice_model::{Mode, Severity};
+use sluice_model::Mode;
 
-use super::mode_name;
+use super::{incidents::level, mode_name};
 use crate::{
-    app::{Page, Sluice, now},
-    kit::{LEAD, PAD, ROUND, ROW, SMALL, TITLE, Tokens, Tone, ago, col, count, heading, icon, page_body, panel, quiet, row, tag},
+    app::{Page, Sluice, is_open, now},
+    kit::{LEAD, PAD, ROUND, ROW, SMALL, TITLE, Tokens, Tone, ago, col, count, heading, icon, page_body, panel, quiet, row},
     link::Snapshot,
 };
 
 /// The one sentence someone opens the app for.
 fn verdict(d: &Snapshot) -> (IconName, Tone, String, &'static str) {
-    let critical = d.incidents.iter().filter(|i| i.severity == Severity::Critical).count();
+    let critical = d.incidents.iter().filter(|i| is_open(i)).count();
     if d.status.mode == Mode::Isolate {
         (
             IconName::ShieldAlert,
@@ -42,7 +42,12 @@ fn verdict(d: &Snapshot) -> (IconName, Tone, String, &'static str) {
             "Some protection is weaker than your rules suggest.",
         )
     } else {
-        (IconName::ShieldCheck, Tone::Good, "Protected".into(), "No critical incidents.")
+        (
+            IconName::ShieldCheck,
+            Tone::Good,
+            "Protected".into(),
+            "Nothing critical is waiting for you.",
+        )
     }
 }
 
@@ -199,7 +204,6 @@ impl Sluice {
                     .when(!d.incidents.is_empty(), |c| {
                         c.child(panel(t).children(d.incidents.iter().take(4).enumerate().map(|(n, i)| {
                             let id = i.id.clone();
-                            let critical = i.severity == Severity::Critical;
                             row()
                                 .id(("latest", n))
                                 .h(px(ROW + 4.))
@@ -208,11 +212,7 @@ impl Sluice {
                                 .cursor_pointer()
                                 .when(n < last, |r| r.border_b_1().border_color(t.line))
                                 .hover(|h| h.bg(t.soft))
-                                .child(div().w(px(72.)).flex_none().flex().child(if critical {
-                                    tag("Critical", Tone::Bad, t)
-                                } else {
-                                    tag("Warning", Tone::Warn, t)
-                                }))
+                                .child(div().w(px(80.)).flex_none().flex().child(level(i, t)))
                                 .child(div().flex_1().min_w_0().truncate().child(i.title.clone()))
                                 .child(quiet(ago(now(), i.updated), t).flex_none().text_size(px(SMALL)))
                                 .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)))

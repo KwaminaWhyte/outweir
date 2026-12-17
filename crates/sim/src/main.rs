@@ -1,6 +1,7 @@
 //! Pretends to be an agent, so the app can be built and tested on any machine.
 //! Usage: sluice-sim SOCKET [busy|empty|trouble]
 use std::{
+    collections::HashSet,
     io::{BufRead, BufReader, Write},
     os::unix::net::{UnixListener, UnixStream},
     sync::{Arc, Mutex, PoisonError},
@@ -18,6 +19,7 @@ struct Sim {
     started: Instant,
     mode: Mode,
     config: String,
+    resolved: HashSet<String>,
     undo: Option<(Mode, String, Instant)>,
 }
 
@@ -63,10 +65,23 @@ impl Sim {
                     .map(|(_, _, at)| at.saturating_duration_since(Instant::now()).as_secs()),
                 problems: self.story.problems(),
             }),
-            Request::Incidents => Response::Incidents(self.story.incidents(age)),
+            Request::Incidents => {
+                let mut list = self.story.incidents(age);
+                list.iter_mut().for_each(|i| i.resolved = self.resolved.contains(&i.id));
+                Response::Incidents(list)
+            }
+            Request::Resolve { id, resolved: true } => {
+                self.resolved.insert(id);
+                Response::Done("Marked as dealt with.".into())
+            }
+            Request::Resolve { id, .. } => {
+                self.resolved.remove(&id);
+                Response::Done("Open again.".into())
+            }
             Request::Learned => {
-                let row = |(program, dest, count): (&str, &str, u64)| Learned {
+                let row = |(program, place, dest, count): (&str, &str, &str, u64)| Learned {
                     program: program.into(),
+                    place: place.into(),
                     dest: dest.into(),
                     count: count + age * count / 400,
                 };
@@ -110,6 +125,7 @@ fn main() -> Result<()> {
         config: story.config().into(),
         story,
         started: Instant::now(),
+        resolved: HashSet::new(),
         undo: None,
     }));
     println!("pretending to be an agent on {socket}");

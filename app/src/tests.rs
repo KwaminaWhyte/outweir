@@ -18,7 +18,7 @@ use sluice_protocol::{Learned, Status};
 use sluice_sim::Story;
 
 use crate::{
-    app::{Page, Sluice},
+    app::{Page, Sluice, is_open, row_of},
     assets::Assets,
     kit::Tokens,
     link::{Job, News, Snapshot},
@@ -56,8 +56,9 @@ fn picture(story: Story, age: u64) -> Snapshot {
         learned: story
             .learned()
             .iter()
-            .map(|(p, d, n)| Learned {
+            .map(|(p, place, d, n)| Learned {
                 program: (*p).into(),
+                place: (*place).into(),
                 dest: (*d).into(),
                 count: *n,
             })
@@ -164,7 +165,7 @@ fn special_states_draw() {
         this.hear(1, News::Data(Box::new(p)), cx);
         this.go(Page::Review, cx);
         let learned = this.data().unwrap().learned.clone();
-        this.chosen = learned.iter().take(3).map(|l| (l.program.clone(), l.dest.clone())).collect();
+        this.chosen = learned.iter().take(3).map(row_of).collect();
     });
     s.shot("trial");
     s.act(|this, _, cx| this.hear(1, News::Lost("ssh: connect to host web-1 port 22: Operation timed out".into()), cx));
@@ -197,17 +198,40 @@ fn only_safe_rules_are_written() {
     let mut s = Stage::with(Story::Busy, false);
     s.act(|this, _, cx| {
         let learned = this.data().unwrap().learned.clone();
-        this.chosen = learned.into_iter().map(|l| (l.program, l.dest)).collect();
+        this.chosen = learned.iter().map(row_of).collect();
         this.allow_chosen(cx);
     });
     let Some(Job::Add(rules)) = asked() else {
         unreachable!("no rules were added")
     };
-    assert!(rules.contains("/usr/bin/git") && rules.contains("chronyd"));
-    for risky in ["kworker", "node", "python", "dockerd"] {
+    assert!(rules.contains("/usr/bin/git") && rules.contains("shop.service") && rules.contains("shop-jobs-1"));
+    for risky in ["kworker", "python", "dockerd"] {
         assert!(!rules.contains(risky), "{risky}");
     }
     sluice_policy::Config::parse(&format!("{}\n{rules}", Story::Busy.config())).unwrap();
+}
+
+#[test]
+fn incidents_can_be_dealt_with() {
+    let mut s = Stage::with(Story::Busy, false);
+    let id = s.act(|this, _, cx| {
+        this.go(Page::Incidents, cx);
+        let id = this.incident().unwrap().id.clone();
+        this.resolve(id.clone(), true, cx);
+        id
+    });
+    assert_eq!(asked(), Some(Job::Resolve(id.clone(), true)));
+    s.act(|this, _, cx| {
+        let mut p = picture(Story::Busy, 30);
+        p.incidents.iter_mut().for_each(|i| i.resolved = true);
+        assert!(!p.incidents.iter().any(is_open));
+        this.hear(1, News::Data(Box::new(p)), cx);
+        this.hear(1, News::Did(Ok(())), cx);
+        assert_eq!(this.incident().unwrap().id, id, "stays on the same one");
+    });
+    s.shot("dealt-with");
+    s.act(|this, _, cx| this.go(Page::Overview, cx));
+    s.shot("all-dealt-with");
 }
 
 #[test]

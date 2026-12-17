@@ -32,6 +32,8 @@ pub enum Job {
     Add(String),
     Keep,
     Undo,
+    /// Marks an incident as dealt with, or opens it again.
+    Resolve(String, bool),
 }
 
 pub enum News {
@@ -62,7 +64,7 @@ fn snapshot(client: &mut Client) -> Result<Snapshot> {
     let Response::Config(config) = ask(client, &Request::Config)? else {
         bail!("unexpected answer")
     };
-    incidents.sort_by_key(|i| std::cmp::Reverse(i.updated));
+    incidents.sort_by_key(|i| (i.resolved, std::cmp::Reverse(i.updated)));
     Ok(Snapshot {
         status,
         incidents,
@@ -75,6 +77,7 @@ fn perform(client: &mut Client, job: Job) -> Result<()> {
     let request = match job {
         Job::Keep => Request::Confirm,
         Job::Undo => Request::Undo,
+        Job::Resolve(id, resolved) => Request::Resolve { id, resolved },
         // A break-in is no time for a countdown.
         Job::Mode(mode) => Request::Mode {
             mode,

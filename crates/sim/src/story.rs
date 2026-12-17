@@ -41,17 +41,22 @@ path = "/home/*/.ssh/id_*"
 readers = ["/usr/bin/ssh"]
 "#;
 
-const LEARNED: &[(&str, &str, u64)] = &[
-    ("/usr/bin/node /srv/shop/server.js", "api.stripe.com:443 (tcp)", 18422),
-    ("/usr/bin/curl", "hooks.slack.com:443 (tcp)", 2210),
-    ("/usr/lib/apt/methods/https", "deb.debian.org:443 (tcp)", 388),
-    ("/usr/bin/python3 /srv/jobs/report.py", "smtp.example.com:465 (tcp)", 214),
-    ("/usr/sbin/chronyd", "time.cloudflare.com:123 (udp)", 96),
-    ("/usr/bin/git", "gitlab.example.com:443 (tcp)", 41),
-    ("/opt/agent/telemetry", "metrics.example.net:443 (tcp)", 37),
-    ("/usr/bin/cargo", "static.crates.io:443 (tcp)", 22),
-    ("/tmp/.x/kworker", "203.0.113.9:4444 (tcp)", 3),
-    ("/usr/bin/dockerd", RAW_SOCKET, 2),
+const LEARNED: &[(&str, &str, &str, u64)] = &[
+    (
+        "/usr/bin/node /srv/shop/server.js",
+        "shop.service",
+        "api.stripe.com:443 (tcp)",
+        18422,
+    ),
+    ("/usr/local/bin/worker", "container shop-jobs-1", "hooks.slack.com:443 (tcp)", 2210),
+    ("/usr/lib/apt/methods/https", "", "deb.debian.org:443 (tcp)", 388),
+    ("/usr/bin/python3 /srv/jobs/report.py", "", "smtp.example.com:465 (tcp)", 214),
+    ("/usr/sbin/chronyd", "", "time.cloudflare.com:123 (udp)", 96),
+    ("/usr/bin/git", "", "gitlab.example.com:443 (tcp)", 41),
+    ("/opt/agent/telemetry", "", "metrics.example.net:443 (tcp)", 37),
+    ("/usr/bin/cargo", "", "static.crates.io:443 (tcp)", 22),
+    ("/tmp/.x/kworker", "", "203.0.113.9:4444 (tcp)", 3),
+    ("/usr/bin/dockerd", "", RAW_SOCKET, 2),
 ];
 
 fn incident(id: &str, ago: u64, severity: Severity, title: &str) -> Incident {
@@ -69,6 +74,8 @@ fn incident(id: &str, ago: u64, severity: Severity, title: &str) -> Incident {
         blocked: 0,
         exposure: None,
         advice: vec![],
+        places: vec![],
+        resolved: false,
         incomplete: false,
     }
 }
@@ -104,7 +111,7 @@ impl Story {
         if self == Self::Empty { "mode = \"learn\"\n" } else { RULES }
     }
 
-    pub fn learned(self) -> &'static [(&'static str, &'static str, u64)] {
+    pub fn learned(self) -> &'static [(&'static str, &'static str, &'static str, u64)] {
         if self == Self::Empty { &[] } else { LEARNED }
     }
 
@@ -126,6 +133,7 @@ impl Story {
         }
         let mut out = vec![
             Incident {
+                places: list(&["ci-runner.service"]),
                 programs: list(&[
                     "/usr/bin/npm install",
                     "/usr/bin/node /srv/shop/node_modules/left-pad2/postinstall.js",

@@ -1,12 +1,12 @@
 # Roadmap
 
-**About 42% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
+**About 43% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
 
 | Milestone | Share of v1 | Done |
 |---|---|---|
 | M0 Prove the risky parts | 10% | 50% |
-| M1 Linux agent | 25% | 86% |
-| M2 Desktop app | 20% | 55% |
+| M1 Linux agent | 25% | 88% |
+| M2 Desktop app | 20% | 58% |
 | M3 macOS protection | 15% | 0% |
 | M4 Windows protection | 15% | 0% |
 | M5 AI help, package checks and release | 15% | 30% |
@@ -34,10 +34,10 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Follow secrets through pipes and local sockets within one session or service
 - [ ] Follow secrets through shared memory, and through loopback connections
 - [x] Rules for Docker and Podman containers, by name
-- [ ] Show which container a program ran in, and suggest container rules
+- [x] Show which service or container a program ran in, and suggest rules for it
 - [ ] Rules for Kubernetes pods
 - [ ] Attack tests pass on x86 and older kernels
-- [ ] Simulator, for building the app without a Linux machine
+- [x] Simulator, for building the app without a Linux machine
 - [x] deb and rpm packages
 - [ ] Signed package repositories
 
@@ -45,7 +45,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] GPUI app on macOS: overview, incidents, review, rules, machines
 - [x] Manage Linux servers over SSH, with an account that can only run `sluice rpc`
 - [x] Review learned destinations and turn them into rules
-- [ ] Mark an incident as dealt with
+- [x] Mark an incident as dealt with; new activity opens it again
 - [ ] Tray icon
 - [ ] Popup notifications (written, not yet seen working in a signed app)
 - [ ] "Ask" mode

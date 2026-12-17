@@ -166,7 +166,7 @@ action = "allow"</code></pre>
 <ul>
 <li>Desktop notification, SMTP email, SMS through the user's own provider account, and signed webhooks.</li>
 <li>Critical alerts send immediately. Others are grouped. Repeats of one incident update it rather than sending again.</li>
-<li>Messages contain the machine, program, destination and severity, never file contents or key names.</li>
+<li>Messages contain the machine, program, its service or container, destination and severity, never file contents or key names.</li>
 <li>If alerts can't be sent, they queue on disk, and the app shows the failed channel.</li>
 <li>The desktop app warns when a paired server stops responding. It can only do so while it is running.</li></ul>
 

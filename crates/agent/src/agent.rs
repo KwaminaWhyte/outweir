@@ -22,6 +22,7 @@ use sluice_store::{Seen, Store};
 
 use crate::{
     Paths,
+    places::Places,
     resolve::Resolver,
     server::{self, Call},
 };
@@ -53,6 +54,7 @@ struct Agent {
     store: Store,
     engine: Engine,
     names: Names,
+    places: Places,
     tunnels: Tunnels,
     uploads: Uploads,
     active: Active,
@@ -111,6 +113,7 @@ pub fn run(paths: Paths) -> Result<()> {
         store,
         engine: Engine::default(),
         names: Names::default(),
+        places: Places::default(),
         tunnels: Tunnels::default(),
         uploads,
         active,
@@ -253,8 +256,16 @@ impl Agent {
         }
         for mut e in events {
             e.domain = e.dest.and_then(|d| self.names.get(e.pid, d.ip)).map(str::to_string);
+            // Approved traffic is only ever counted, so it needs no name.
+            if !e.approved || e.taint != 0 {
+                e.place = self.place(e.group, e.pid);
+            }
             report(self.on_event(&e));
         }
+    }
+
+    fn place(&mut self, group: u64, pid: u32) -> Option<String> {
+        self.places.name(group, pid, &self.paths.cgroup, &self.paths.engines)
     }
 
     /// Returns true when a rule gained an address.
@@ -300,6 +311,8 @@ impl Agent {
             program: p.program.clone(),
             dest: None,
             domain: Some(found.domain),
+            group: 0,
+            place: None,
             bytes: found.bytes,
             file: 0,
             denied: false,
@@ -317,6 +330,7 @@ impl Agent {
         if let Some(dest) = place {
             let key = Seen {
                 program: e.program.clone(),
+                place: e.place.clone().unwrap_or_default(),
                 dest,
             };
             if self.seen.len() < MAX_SEEN || self.seen.contains_key(&key) {
@@ -331,9 +345,11 @@ impl Agent {
     }
 
     fn record(&self, incident: &Incident, alert: bool) -> Result<()> {
+        // It was dealt with, and now it has happened again.
+        let again = self.store.incident(&incident.id)?.is_some_and(|i| i.resolved);
         self.store.save_incident(incident)?;
         let alerts = &self.active.config.alerts;
-        if alert && incident.severity >= alerts.min_severity.unwrap_or(Severity::Warning) {
+        if (alert || again) && incident.severity >= alerts.min_severity.unwrap_or(Severity::Warning) {
             let body = serde_json::to_string(&Alert::new(incident, &self.machine))?;
             for c in channels(alerts) {
                 self.store.queue(c, &body, now())?;
@@ -346,10 +362,11 @@ impl Agent {
         let limit = self.active.config.upload_alert_mb.saturating_mul(1 << 20);
         for u in self.sensor.uploads()? {
             let domain = self.names.get(u.pid, u.dest.ip).map(str::to_string);
-            let place = seen_as(u.dest, domain.as_deref());
-            let Some(bytes) = self.uploads.add(&u.program, &place, u.bytes, u.approved, limit, now()) else {
+            let dest = seen_as(u.dest, domain.as_deref());
+            let Some(bytes) = self.uploads.add(&u.program, &dest, u.bytes, u.approved, limit, now()) else {
                 continue;
             };
+            let place = self.place(u.group, u.pid);
             self.on_event(&Event {
                 kind: Kind::Upload,
                 taint: 0,
@@ -359,6 +376,8 @@ impl Agent {
                 program: u.program,
                 dest: Some(u.dest),
                 domain,
+                group: u.group,
+                place,
                 bytes,
                 file: 0,
                 denied: false,
@@ -373,10 +392,11 @@ impl Agent {
         let mut h = DefaultHasher::new();
         (&p.package, &p.files).hash(&mut h);
         let id = format!("pkg-{:012x}", h.finish() >> 16);
-        let fresh = !self.store.has_incident(&id)?;
+        let known = self.store.incident(&id)?;
+        let fresh = known.is_none();
         let incident = Incident {
             id,
-            started: now(),
+            started: known.map_or_else(now, |k| k.started),
             updated: now(),
             severity: Severity::Critical,
             title: format!("A known malicious package is installed: {}", p.package),
@@ -391,6 +411,8 @@ impl Agent {
                 format!("Read what it does: https://osv.dev/vulnerability/{}", p.report),
                 "Remove it, then replace every credential this machine could reach. It may already have run.".into(),
             ],
+            places: vec![],
+            resolved: false,
             incomplete: false,
         };
         self.record(&incident, fresh)
@@ -474,6 +496,7 @@ impl Agent {
                     rows.into_iter()
                         .map(|(s, count)| Learned {
                             program: s.program,
+                            place: s.place,
                             dest: s.dest,
                             count,
                         })
@@ -502,6 +525,12 @@ impl Agent {
             Request::MaliciousPackage(p) => {
                 self.on_package(&p)?;
                 Response::Done("Recorded.".into())
+            }
+            Request::Resolve { id, resolved } => {
+                let mut incident = self.store.incident(&id)?.context("no incident with that ID")?;
+                incident.resolved = resolved;
+                self.store.save_incident(&incident)?;
+                Response::Done(if resolved { "Marked as dealt with." } else { "Open again." }.into())
             }
             Request::Confirm => {
                 if self.undo.is_none() {

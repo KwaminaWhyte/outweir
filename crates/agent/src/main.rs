@@ -2,6 +2,7 @@
 #![cfg(target_os = "linux")]
 mod agent;
 mod containers;
+mod places;
 mod resolve;
 mod server;
 

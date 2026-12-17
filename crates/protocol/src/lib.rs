@@ -24,6 +24,11 @@ pub enum Request {
     },
     Confirm,
     Undo,
+    /// Marks an incident as dealt with, or opens it again.
+    Resolve {
+        id: String,
+        resolved: bool,
+    },
     /// Sent by the daily package check.
     MaliciousPackage(MaliciousPackage),
 }
@@ -67,6 +72,19 @@ pub struct Status {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Learned {
     pub program: String,
+    /// `api.service`, `container shop-api-1`, or empty.
+    #[serde(default)]
+    pub place: String,
     pub dest: String,
     pub count: u64,
+}
+
+impl Learned {
+    /// The program, and where it ran if that is known.
+    pub fn who(&self) -> String {
+        if self.place.is_empty() {
+            return self.program.clone();
+        }
+        format!("{} in {}", self.program, self.place)
+    }
 }

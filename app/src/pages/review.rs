@@ -9,7 +9,7 @@ use sluice_model::RAW_SOCKET;
 use sluice_policy::suggest;
 
 use crate::{
-    app::Sluice,
+    app::{Sluice, row_of},
     kit::{ROW, SMALL, Tokens, Tone, code, col, count, empty, page_body, page_head, panel, quiet, row, tag},
 };
 
@@ -35,11 +35,7 @@ impl Sluice {
             );
         }
         // A row can change or vanish after it was ticked.
-        let picked = d
-            .learned
-            .iter()
-            .filter(|l| self.chosen.contains(&(l.program.clone(), l.dest.clone())))
-            .count();
+        let picked = d.learned.iter().filter(|l| self.chosen.contains(&row_of(l))).count();
         let ready = picked > 0 && self.machine().is_some_and(|m| !m.busy && m.lost.is_none());
         let allow = Button::new("allow")
             .primary()
@@ -62,8 +58,8 @@ impl Sluice {
                             .border_color(t.line),
                     )
                     .children(d.learned.iter().enumerate().map(|(n, l)| {
-                        let key = (l.program.clone(), l.dest.clone());
-                        let rule = suggest(&l.program, &l.dest);
+                        let key = row_of(l);
+                        let rule = suggest(&l.program, &l.place, &l.dest);
                         let off = match &rule {
                             _ if l.dest == RAW_SOCKET => {
                                 Some("Enforce mode refuses this. If you trust the program, add it to packet_programs on the Rules page.")
@@ -76,7 +72,7 @@ impl Sluice {
                         let tick = Checkbox::new(("tick", n))
                             .checked(on)
                             .disabled(off.is_some())
-                            .accessibility_label(format!("{} to {}", l.program, l.dest))
+                            .accessibility_label(format!("{} to {}", l.who(), l.dest))
                             .on_click(cx.listener(move |this, on: &bool, _, cx| {
                                 if *on {
                                     this.chosen.insert(key.clone());
@@ -91,6 +87,9 @@ impl Sluice {
                             col()
                                 .gap_1()
                                 .child(code(l.program.clone()).truncate())
+                                .when(!l.place.is_empty(), |c| {
+                                    c.child(quiet(format!("in {}", l.place), t).text_size(px(SMALL)))
+                                })
                                 .when_some(off, |c, why| c.child(quiet(why, t).text_size(px(SMALL)))),
                             row()
                                 .gap_2()

@@ -18,6 +18,7 @@ use gpui_component::{
 use sluice_client::Target;
 use sluice_model::{Incident, Mode, Severity};
 use sluice_policy::{Config, suggest};
+use sluice_protocol::Learned;
 
 use crate::{
     kit::count,
@@ -46,8 +47,20 @@ pub struct Machine {
     pub busy: bool,
     id: usize,
     jobs: Sender<Job>,
-    /// Incidents already announced. None until the first answer.
+    /// Open incidents already announced. None until the first answer.
     known: Option<HashSet<String>>,
+}
+
+/// A row of the Review page: the program, where it ran, and the destination.
+pub type Row = (String, String, String);
+
+pub fn row_of(l: &Learned) -> Row {
+    (l.program.clone(), l.place.clone(), l.dest.clone())
+}
+
+/// Critical, and nobody has dealt with it yet.
+pub fn is_open(i: &Incident) -> bool {
+    i.severity == Severity::Critical && !i.resolved
 }
 
 pub struct Sluice {
@@ -57,7 +70,7 @@ pub struct Sluice {
     /// The incident being read.
     pub picked: Option<String>,
     /// Rows ticked on the Review page.
-    pub chosen: HashSet<(String, String)>,
+    pub chosen: HashSet<Row>,
     pub host: Entity<InputState>,
     pub host_error: Option<String>,
     pub hosts: Vec<String>,
@@ -163,14 +176,10 @@ impl Sluice {
         };
         match news {
             News::Data(s) => {
-                let ids: HashSet<String> = s.incidents.iter().map(|i| i.id.clone()).collect();
+                let ids: HashSet<String> = s.incidents.iter().filter(|i| !i.resolved).map(|i| i.id.clone()).collect();
                 // Old incidents are not news when the app opens.
                 if let Some(known) = &m.known {
-                    for i in s
-                        .incidents
-                        .iter()
-                        .filter(|i| i.severity == Severity::Critical && !known.contains(&i.id))
-                    {
+                    for i in s.incidents.iter().filter(|i| is_open(i) && !known.contains(&i.id)) {
                         cx.show_system_notification(SystemNotification {
                             tag: format!("{id}/{}", i.id).into(),
                             title: format!("{}: {}", m.name, i.result()).into(),
@@ -248,6 +257,12 @@ impl Sluice {
         cx.notify();
     }
 
+    pub fn resolve(&mut self, id: String, resolved: bool, cx: &mut Context<Self>) {
+        // Stay on it, though the list is about to change order.
+        self.picked = Some(id.clone());
+        self.send(Job::Resolve(id, resolved), cx);
+    }
+
     /// Asks first when the change can cut something off.
     pub fn set_mode(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.machine() else { return };
@@ -295,7 +310,7 @@ impl Sluice {
         let rules: Vec<String> = self
             .chosen
             .iter()
-            .filter_map(|(program, dest)| suggest(program, dest).filter(|s| s.off.is_none()))
+            .filter_map(|(program, place, dest)| suggest(program, place, dest).filter(|s| s.off.is_none()))
             .map(|s| s.text())
             .collect();
         self.chosen.clear();

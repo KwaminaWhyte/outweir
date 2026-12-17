@@ -15,6 +15,7 @@ const HELP: &str = "\
 sluice status              What is protected, and any problems
 sluice incidents           Recent incidents
 sluice show ID             What was read, where it went, what to rotate
+sluice resolve ID          Mark it as dealt with. New activity opens it again.
 sluice explain ID          Ask your AI provider about an incident. Shows what is sent first.
 sluice learned             Destinations seen without a rule
 sluice suggest [--ai]      Turn those into rules for you to review
@@ -98,6 +99,10 @@ fn main() -> Result<()> {
         ["confirm"] => Request::Confirm,
         ["undo"] => Request::Undo,
         ["config"] => Request::Config,
+        ["resolve" | "reopen", id] => Request::Resolve {
+            id: id.into(),
+            resolved: words[0] == "resolve",
+        },
         _ => {
             println!("{HELP}");
             return Ok(());
@@ -109,13 +114,20 @@ fn main() -> Result<()> {
             ["show", id] => print!("{}", list.iter().find(|i| i.id == id).context("no incident with that ID")?.report()),
             ["explain", id] => ai::explain(list.iter().find(|i| i.id == id).context("no incident with that ID")?, yes)?,
             _ if list.is_empty() => println!("No incidents."),
-            _ => list
-                .iter()
-                .for_each(|i| println!("{:<9} {:<16} {:<18} {}", level(i), i.id, i.result(), i.title)),
+            _ => list.iter().for_each(|i| {
+                println!(
+                    "{:<9} {:<16} {:<18} {}{}",
+                    level(i),
+                    i.id,
+                    i.result(),
+                    i.title,
+                    if i.resolved { " (dealt with)" } else { "" }
+                )
+            }),
         },
         Response::Learned(list) if list.is_empty() => println!("Nothing yet. Every connection so far has a rule."),
         Response::Learned(list) if words[..] == ["suggest"] => suggest::print(&list, with_ai, yes)?,
-        Response::Learned(list) => list.iter().for_each(|l| println!("{:>7}  {}  ->  {}", l.count, l.program, l.dest)),
+        Response::Learned(list) => list.iter().for_each(|l| println!("{:>7}  {}  ->  {}", l.count, l.who(), l.dest)),
         Response::Config(text) => print!("{text}"),
         Response::Done(text) => println!("{text}"),
         Response::Error(e) => bail!(e),

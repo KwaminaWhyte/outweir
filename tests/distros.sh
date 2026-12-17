@@ -3,7 +3,7 @@
 # Usage: tests/distros.sh [ubuntu-24.04 fedora debian-13 ...]
 # A slow mirror can be replaced: FEDORA_MIRROR=https://dl.fedoraproject.org/pub/fedora/linux
 cd "$(dirname "$0")/.." || exit 1
-rm -rf dist
+rm -f dist/*.deb dist/*.rpm
 packaging/linux/build.sh || exit 1
 failed=""
 for distro in ${*:-ubuntu-24.04 fedora debian-13}; do
