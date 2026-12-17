@@ -7,17 +7,37 @@ mod machines;
 mod pages;
 #[cfg(test)]
 mod tests;
+#[cfg(target_os = "macos")]
+mod tray;
 
 use app::Sluice;
-use gpui::{App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};
+use gpui::{App, AppContext, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBounds, WindowOptions, actions, point, px, size};
 use gpui_component::Root;
 use kit::Tokens;
+
+actions!(sluice, [Quit, Hide]);
+
+fn shortcuts(cx: &mut App) {
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Hide, cx| cx.hide());
+    if cfg!(target_os = "macos") {
+        cx.bind_keys([
+            KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-h", Hide, None),
+            KeyBinding::new("cmd-w", Hide, None),
+        ]);
+    } else {
+        cx.bind_keys([KeyBinding::new("ctrl-q", Quit, None)]);
+    }
+    cx.set_menus([Menu::new("Sluice").items([MenuItem::action("Hide Sluice", Hide), MenuItem::action("Quit Sluice", Quit)])]);
+}
 
 fn main() {
     gpui_platform::application().with_assets(assets::Assets).run(|cx: &mut App| {
         gpui_component::init(cx);
         cx.set_app_identity("com.addens.sluice", "Sluice");
         Tokens::apply(cx.window_appearance(), None, cx);
+        shortcuts(cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1080.), px(720.)), cx))),
             window_min_size: Some(size(px(860.), px(560.))),
@@ -38,6 +58,14 @@ fn main() {
                 cx.activate(true);
                 let _ = target.update(cx, |this, cx| this.open_tag(&response.tag, cx));
             });
+            #[cfg(target_os = "macos")]
+            match tray::start(&view, cx) {
+                Ok(()) => window.on_window_should_close(cx, |_, cx| {
+                    cx.hide();
+                    false
+                }),
+                Err(e) => eprintln!("no menu bar icon: {e:#}"),
+            }
             cx.new(|cx| Root::new(view, window, cx))
         });
         cx.spawn(async move |cx| {

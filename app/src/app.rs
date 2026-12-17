@@ -206,6 +206,32 @@ impl Sluice {
         cx.notify();
     }
 
+    /// The number of critical incidents on every machine, and one line about how things are.
+    pub fn headline(&self) -> (usize, String) {
+        let open = |m: &Machine| m.data.as_ref().map_or(0, |d| d.incidents.iter().filter(|i| is_open(i)).count());
+        let total = self.machines.iter().map(open).sum();
+        let lost = self.machines.iter().filter(|m| m.lost.is_some()).count();
+        let text = match self.machines.as_slice() {
+            [] => "No machines yet".into(),
+            _ if total > 0 => format!("{} to look at", count(total, "critical incident")),
+            _ if lost > 0 => format!("{} can't be reached", count(lost, "machine")),
+            all if all.iter().any(|m| m.data.is_none()) => "Connecting".into(),
+            all => format!("{}, nothing critical", count(all.len(), "machine")),
+        };
+        (total, text)
+    }
+
+    /// Opens the first machine with a critical incident, or one that can't be reached.
+    pub fn go_to_trouble(&mut self, cx: &mut Context<Self>) {
+        let open = |m: &Machine| m.data.as_ref().is_some_and(|d| d.incidents.iter().any(is_open));
+        if let Some(n) = self.machines.iter().position(open) {
+            self.choose_machine(n, cx);
+            self.go(Page::Incidents, cx);
+        } else if let Some(n) = self.machines.iter().position(|m| m.lost.is_some()) {
+            self.choose_machine(n, cx);
+        }
+    }
+
     pub fn machine(&self) -> Option<&Machine> {
         self.machines.get(self.current)
     }
@@ -360,6 +386,15 @@ impl Sluice {
         match machines::check(host, &known) {
             Ok(host) => {
                 self.connect(Target::Ssh(host));
+                // macOS asks for permission at the first popup, and that must not cost a real alert.
+                if known.is_empty() {
+                    cx.show_system_notification(SystemNotification {
+                        tag: "welcome".into(),
+                        title: "Sluice is watching".into(),
+                        body: "Critical incidents will pop up here.".into(),
+                        actions: vec![],
+                    });
+                }
                 self.host_error = None;
                 self.save();
                 true

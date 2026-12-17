@@ -24,6 +24,9 @@ sluice-sim = { path = "../crates/sim" }
 gpui = { version = "=0.3.0", features = ["test-support"] }
 gpui_platform = { version = "=0.3.0", features = ["test-support"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+tray-icon = { version = "=0.28.0", default-features = false }
+
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 gpui_platform_apple = { version = "=0.3.0", features = ["font-kit"] }
 

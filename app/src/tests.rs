@@ -83,6 +83,7 @@ impl Stage {
         let mut cx = HeadlessAppContext::with_platform(Arc::new(text), Arc::new(Assets), gpui_platform::current_headless_renderer);
         cx.update(|cx| {
             gpui_component::init(cx);
+            crate::shortcuts(cx);
             Tokens::apply(if dark { WindowAppearance::Dark } else { WindowAppearance::Light }, None, cx);
         });
         let mut view = None;
@@ -232,6 +233,25 @@ fn incidents_can_be_dealt_with() {
     s.shot("dealt-with");
     s.act(|this, _, cx| this.go(Page::Overview, cx));
     s.shot("all-dealt-with");
+}
+
+#[test]
+fn the_menu_bar_tells_how_things_are() {
+    let mut s = Stage::new(vec![], false);
+    assert_eq!(s.act(|this, _, _| this.headline()), (0, "No machines yet".into()));
+    let mut s = Stage::new(vec![Target::Ssh("web-1".into()), Target::Ssh("web-2".into())], false);
+    s.act(|this, _, cx| {
+        assert_eq!(this.headline().1, "Connecting");
+        this.hear(1, News::Lost("timed out".into()), cx);
+        assert_eq!(this.headline(), (0, "1 machine can't be reached".into()));
+        this.hear(1, News::Data(Box::new(picture(Story::Empty, 0))), cx);
+        this.hear(2, News::Data(Box::new(picture(Story::Empty, 0))), cx);
+        assert_eq!(this.headline(), (0, "2 machines, nothing critical".into()));
+        this.hear(2, News::Data(Box::new(picture(Story::Busy, 30))), cx);
+        assert_eq!(this.headline(), (3, "3 critical incidents to look at".into()));
+        this.go_to_trouble(cx);
+        assert_eq!((this.current, this.page), (1, Page::Incidents));
+    });
 }
 
 #[test]

@@ -45,6 +45,8 @@ Manages servers that run the agent, through your own SSH access. macOS only so f
 packaging/macos/bundle.sh && open dist/Sluice.app
 ```
 
+Closing the window hides it, and Sluice stays in the menu bar so alerts keep arriving. Quit from that icon.
+
 The Machines page shows how to let an account on the server use Sluice without giving it root.
 
 To try it without a server:

@@ -46,7 +46,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Manage Linux servers over SSH, with an account that can only run `sluice rpc`
 - [x] Review learned destinations and turn them into rules
 - [x] Mark an incident as dealt with; new activity opens it again
-- [ ] Tray icon
+- [ ] Menu bar icon (written, not yet checked by eye; macOS only)
 - [ ] Popup notifications (written, not yet seen working in a signed app)
 - [ ] "Ask" mode
 - [ ] Linux build of the app

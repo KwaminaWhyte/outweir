@@ -20,6 +20,7 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - `bpf_d_path` leaves junk after the string terminator. Copy into a zeroed buffer before using it as a map key.
 - Icons beyond the toolkit's defaults must be listed in `app/src/assets.rs`, or they draw as nothing.
 - App tests must not read the real home folder: `machines.rs` returns none under `cfg!(test)`.
+- Never take full-screen captures to check the app: they show whatever the owner has open. Use the offscreen pictures, and ask before opening the app on their screen.
 - A GPUI app owns a hidden helper window. Pick the window by size when taking screenshots.
 - Never use `stat` for a file's kernel identity; it differs on btrfs and overlayfs. Use `Sensor::identify`.
 - A UDP `connect` sends nothing; C libraries use it to choose addresses. Never refuse it, judge the send.
