@@ -412,6 +412,8 @@ ask({"resolve": {"id": one, "resolved": True}})
 check("incidents: can be marked as dealt with", state())
 run(send(BAD), unit=scope(DB_ID))
 check("incidents: new activity opens it again", until(lambda: not state(), 3))
+out = subprocess.run([f"{BIN}/sluice", "export"], env={"SLUICE_SOCKET": SOCK}, capture_output=True, text=True).stdout
+check("export: every incident, as JSON", [i["id"] for i in json.loads(out)][:100] == [i["id"] for i in incidents()])
 check("incidents: an unknown ID is refused", "error" in ask({"resolve": {"id": "nope", "resolved": True}}))
 run(send(BAD + 2), unit="/system.slice/api.service")
 check("places: an incident names the service", until(lambda: blocked("api.service"), 3))

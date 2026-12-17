@@ -16,6 +16,7 @@ sluice status              What is protected, and any problems
 sluice incidents           Recent incidents
 sluice show ID             What was read, where it went, what to rotate
 sluice resolve ID          Mark it as dealt with. New activity opens it again.
+sluice export              Every incident as JSON, for your records
 sluice explain ID          Ask your AI provider about an incident. Shows what is sent first.
 sluice learned             Destinations seen without a rule
 sluice suggest [--ai]      Turn those into rules for you to review
@@ -84,6 +85,7 @@ fn main() -> Result<()> {
     let request = match words[..] {
         ["status"] => Request::Status,
         ["incidents"] | ["show" | "explain", _] => Request::Incidents,
+        ["export"] => Request::Export,
         ["learned"] | ["suggest"] => Request::Learned,
         ["mode", m] => {
             let mode: Mode = serde_json::from_value(m.into()).context("the modes are learn, guard, enforce and isolate")?;
@@ -113,6 +115,7 @@ fn main() -> Result<()> {
         Response::Incidents(list) => match words[..] {
             ["show", id] => print!("{}", list.iter().find(|i| i.id == id).context("no incident with that ID")?.report()),
             ["explain", id] => ai::explain(list.iter().find(|i| i.id == id).context("no incident with that ID")?, yes)?,
+            ["export"] => println!("{}", serde_json::to_string_pretty(&list)?),
             _ if list.is_empty() => println!("No incidents."),
             _ => list.iter().for_each(|i| {
                 println!(

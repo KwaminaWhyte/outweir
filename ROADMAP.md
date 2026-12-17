@@ -65,7 +65,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [ ] Say which package an incident probably came from
 - [ ] Check installed system packages, not only lockfiles
 - [ ] SMS through the user's own provider
-- [ ] Incident export
+- [x] Incident export
 - [ ] Signed updates
 - [ ] Outside security review
 

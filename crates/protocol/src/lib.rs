@@ -24,6 +24,8 @@ pub enum Request {
     },
     Confirm,
     Undo,
+    /// Every incident still kept, where `Incidents` gives the latest 100.
+    Export,
     /// Marks an incident as dealt with, or opens it again.
     Resolve {
         id: String,

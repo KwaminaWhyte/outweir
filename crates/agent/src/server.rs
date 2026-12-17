@@ -3,9 +3,11 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
     os::fd::OwnedFd,
+    os::linux::net::SocketAddrExt,
     os::unix::{
+        ffi::OsStrExt,
         fs::PermissionsExt,
-        net::{UnixListener, UnixStream},
+        net::{SocketAddr, UnixDatagram, UnixListener, UnixStream},
     },
     path::Path,
     sync::mpsc::{Sender, SyncSender, channel, sync_channel},
@@ -38,6 +40,18 @@ pub fn wake_on_events(fds: Vec<OwnedFd>, calls: Sender<Call>) {
             let _ = wait.recv();
         }
     });
+}
+
+/// Tells systemd that protection is on and the control socket answers. Does nothing elsewhere.
+pub fn ready() {
+    let Some(to) = std::env::var_os("NOTIFY_SOCKET") else { return };
+    let sent = UnixDatagram::unbound().and_then(|s| match to.as_bytes().strip_prefix(b"@") {
+        Some(name) => s.send_to_addr(b"READY=1", &SocketAddr::from_abstract_name(name)?),
+        None => s.send_to(b"READY=1", &to),
+    });
+    if let Err(e) = sent {
+        eprintln!("cannot tell systemd that the agent is ready: {e}");
+    }
 }
 
 pub fn start(path: &Path, calls: Sender<Call>) -> Result<()> {

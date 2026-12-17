@@ -31,6 +31,8 @@ const TICK: Duration = Duration::from_millis(50);
 const REFRESH: Duration = Duration::from_secs(5);
 const COUNT_UPLOADS: Duration = Duration::from_secs(10);
 const SETTLE: Duration = Duration::from_millis(100);
+/// Keeps one reply to a size the other side accepts.
+const MAX_EXPORT: u32 = 5000;
 const MAX_SEEN: usize = 10_000;
 
 #[derive(Clone)]
@@ -131,6 +133,7 @@ pub fn run(paths: Paths) -> Result<()> {
     let (tx, calls) = channel();
     server::wake_on_events(agent.sensor.wakers()?, tx.clone());
     server::start(&agent.paths.socket, tx)?;
+    server::ready();
     println!("sluiced is running in {:?} mode", agent.active.mode());
 
     let (mut next_refresh, mut next_prune, mut next_count) = (Instant::now() + REFRESH, Instant::now(), Instant::now());
@@ -489,6 +492,7 @@ impl Agent {
                 })
             }
             Request::Incidents => Response::Incidents(self.store.incidents(100)?),
+            Request::Export => Response::Incidents(self.store.incidents(MAX_EXPORT)?),
             Request::Learned => {
                 self.flush()?;
                 let rows = self.store.observed()?;

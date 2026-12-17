@@ -19,7 +19,8 @@ echo '{"lockfileVersion":3,"packages":{"node_modules/flatmap-stream":{"version":
 cp /srv/shop/package-lock.json /home/ama/
 systemd-analyze verify /usr/lib/systemd/system/sluice*
 systemctl enable --now sluiced.service
-sleep 2
+# systemd waits until the agent is ready, so this needs no pause.
+sluice status
 systemctl enable --now sluice-packages.timer
 systemctl start sluice-packages.service || { journalctl -u sluice-packages -u sluiced --no-pager | tail -40; exit 1; }
 sluice incidents

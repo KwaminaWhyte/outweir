@@ -65,7 +65,7 @@ impl Sim {
                     .map(|(_, _, at)| at.saturating_duration_since(Instant::now()).as_secs()),
                 problems: self.story.problems(),
             }),
-            Request::Incidents => {
+            Request::Incidents | Request::Export => {
                 let mut list = self.story.incidents(age);
                 list.iter_mut().for_each(|i| i.resolved = self.resolved.contains(&i.id));
                 Response::Incidents(list)
