@@ -3,8 +3,6 @@ use serde::{Deserialize, Serialize};
 use sluice_model::{Incident, Mode};
 
 pub const SOCKET: &str = "/run/sluice/sluice.sock";
-/// Stands in for a destination in `Learned`.
-pub const RAW_SOCKET: &str = "a raw network socket";
 pub const MAX_REQUEST: u64 = 1 << 20;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -13,6 +11,8 @@ pub enum Request {
     Status,
     Incidents,
     Learned,
+    /// The config in use, as text.
+    Config,
     /// Undone after `confirm_within` seconds unless confirmed. None means keep it.
     Apply {
         config: String,
@@ -43,6 +43,7 @@ pub enum Response {
     Status(Status),
     Incidents(Vec<Incident>),
     Learned(Vec<Learned>),
+    Config(String),
     Done(String),
     Error(String),
 }

@@ -999,11 +999,21 @@ dependencies = [
  "serde",
  "serde_json",
  "sluice-ai",
+ "sluice-client",
  "sluice-model",
  "sluice-packages",
  "sluice-policy",
  "sluice-protocol",
  "toml",
+]
+
+[[package]]
+name = "sluice-client"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "sluice-protocol",
 ]
 
 [[package]]
@@ -1065,6 +1075,17 @@ dependencies = [
  "anyhow",
  "aya",
  "sluice-model",
+]
+
+[[package]]
+name = "sluice-sim"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "sluice-model",
+ "sluice-policy",
+ "sluice-protocol",
 ]
 
 [[package]]

@@ -129,6 +129,9 @@ pub struct Incident {
     pub incomplete: bool,
 }
 
+/// Stands in for a destination when a program opens a socket that has none.
+pub const RAW_SOCKET: &str = "a raw network socket";
+
 const INTERPRETERS: [&str; 14] = [
     "python", "node", "bash", "sh", "dash", "zsh", "fish", "ruby", "perl", "php", "deno", "bun", "java", "lua",
 ];

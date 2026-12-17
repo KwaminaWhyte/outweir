@@ -1,0 +1,124 @@
+//! Pretends to be an agent, so the app can be built and tested on any machine.
+//! Usage: sluice-sim SOCKET [busy|empty|trouble]
+mod story;
+
+use std::{
+    io::{BufRead, BufReader, Write},
+    os::unix::net::{UnixListener, UnixStream},
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result};
+use sluice_model::Mode;
+use sluice_policy::Config;
+use sluice_protocol::{Learned, Request, Response, Status};
+use story::Story;
+
+struct Sim {
+    story: Story,
+    started: Instant,
+    mode: Mode,
+    config: String,
+    undo: Option<(Mode, String, Instant)>,
+}
+
+impl Sim {
+    fn change(&mut self, mode: Mode, config: String, within: Option<u64>) -> Response {
+        let old = (self.mode, std::mem::replace(&mut self.config, config));
+        self.mode = mode;
+        let Some(s) = within else {
+            self.undo = None;
+            return Response::Done("Active and saved.".into());
+        };
+        // As in the agent, a second change keeps the original safe point.
+        let (mode, config) = self.undo.take().map_or(old, |(m, c, _)| (m, c));
+        self.undo = Some((mode, config, Instant::now() + Duration::from_secs(s)));
+        Response::Done(format!("Active. Run `sluice confirm` within {s} seconds to keep it."))
+    }
+
+    fn go_back(&mut self) {
+        if let Some((mode, config, _)) = self.undo.take() {
+            (self.mode, self.config) = (mode, config);
+        }
+    }
+
+    fn answer(&mut self, request: Request) -> Result<Response> {
+        if self.undo.as_ref().is_some_and(|(_, _, at)| *at <= Instant::now()) {
+            self.go_back();
+        }
+        let age = self.started.elapsed().as_secs();
+        let config = Config::parse(&self.config)?;
+        Ok(match request {
+            Request::Status => Response::Status(Status {
+                mode: self.mode,
+                rules: config.rule.len(),
+                watched_files: if self.story == Story::Empty { 0 } else { 14 },
+                lost_events: 0,
+                lost_urgent_events: 0,
+                limited_events: 0,
+                unsent_alerts: u32::from(self.story == Story::Trouble) * 3,
+                alert_error: (self.story == Story::Trouble).then(|| "email: connection refused by smtp.example.com:465".into()),
+                confirm_seconds_left: self
+                    .undo
+                    .as_ref()
+                    .map(|(_, _, at)| at.saturating_duration_since(Instant::now()).as_secs()),
+                problems: self.story.problems(),
+            }),
+            Request::Incidents => Response::Incidents(self.story.incidents(age)),
+            Request::Learned => {
+                let row = |(program, dest, count): (&str, &str, u64)| Learned {
+                    program: program.into(),
+                    dest: dest.into(),
+                    count: count + age * count / 400,
+                };
+                Response::Learned(self.story.learned().iter().copied().map(row).collect())
+            }
+            Request::Config => Response::Config(self.config.clone()),
+            Request::Apply { config, confirm_within } => {
+                let mode = Config::parse(&config)?.mode;
+                self.change(mode, config, confirm_within)
+            }
+            Request::Mode { mode, confirm_within } => self.change(mode, self.config.clone(), confirm_within),
+            Request::Confirm if self.undo.take().is_some() => Response::Done("Saved.".into()),
+            Request::Undo if self.undo.is_some() => {
+                self.go_back();
+                Response::Done("Went back to the previous rules.".into())
+            }
+            Request::Confirm | Request::Undo => Response::Error("nothing is waiting".into()),
+            Request::MaliciousPackage(_) => Response::Done("Recorded.".into()),
+        })
+    }
+}
+
+fn serve(mut stream: UnixStream, sim: &Mutex<Sim>) -> Result<()> {
+    let mut line = String::new();
+    BufReader::new(stream.try_clone()?).read_line(&mut line)?;
+    let mut sim = sim.lock().unwrap_or_else(PoisonError::into_inner);
+    let reply = serde_json::from_str(&line).map_err(anyhow::Error::from).and_then(|r| sim.answer(r));
+    let mut out = serde_json::to_vec(&reply.unwrap_or_else(|e| Response::Error(format!("{e:#}"))))?;
+    out.push(b'\n');
+    Ok(stream.write_all(&out)?)
+}
+
+fn main() -> Result<()> {
+    let mut args = std::env::args().skip(1);
+    let socket = args.next().context("usage: sluice-sim SOCKET [busy|empty|trouble]")?;
+    let story = Story::named(args.next().as_deref().unwrap_or("busy"))?;
+    let _ = std::fs::remove_file(&socket);
+    let listener = UnixListener::bind(&socket)?;
+    let sim = Arc::new(Mutex::new(Sim {
+        mode: story.mode(),
+        config: story.config().into(),
+        story,
+        started: Instant::now(),
+        undo: None,
+    }));
+    println!("pretending to be an agent on {socket}");
+    for stream in listener.incoming().flatten() {
+        if let Err(e) = serve(stream, &sim) {
+            eprintln!("{e:#}");
+        }
+    }
+    Ok(())
+}

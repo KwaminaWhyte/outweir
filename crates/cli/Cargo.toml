@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+sluice-client.workspace = true
 sluice-model.workspace = true
 sluice-protocol.workspace = true
 sluice-packages.workspace = true

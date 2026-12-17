@@ -3,12 +3,10 @@ mod ai;
 mod packages;
 mod suggest;
 
-use std::{
-    io::{BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
-};
+use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use sluice_client::{call_local, relay};
 use sluice_model::{Exposure, Incident, Mode, Severity};
 use sluice_protocol::{Request, Response, SOCKET, Status};
 
@@ -22,6 +20,7 @@ sluice learned             Destinations seen without a rule
 sluice suggest [--ai]      Turn those into rules for you to review
 sluice mode MODE [--now]   learn, guard, enforce or isolate
 sluice apply FILE [--now]  Try a new config
+sluice config              Show the config in use
 sluice confirm             Keep the last change
 sluice undo                Go back
 sluice packages [DIR]      Look for malicious and vulnerable packages. Needs no agent.
@@ -30,15 +29,12 @@ sluice packages [DIR]      Look for malicious and vulnerable packages. Needs no 
 Changes undo themselves after 5 minutes unless confirmed. --now skips that.
 Isolating takes effect at once and is kept.";
 
+fn socket() -> PathBuf {
+    std::env::var_os("SLUICE_SOCKET").map_or_else(|| SOCKET.into(), PathBuf::from)
+}
+
 fn call(request: &Request) -> Result<Response> {
-    let path = std::env::var("SLUICE_SOCKET").unwrap_or_else(|_| SOCKET.into());
-    let mut s = UnixStream::connect(&path).context("cannot reach sluiced. Is it running, and are you root?")?;
-    let mut line = serde_json::to_string(request)?;
-    line.push('\n');
-    s.write_all(line.as_bytes())?;
-    let mut reply = String::new();
-    BufReader::new(s).read_line(&mut reply)?;
-    Ok(serde_json::from_str(&reply)?)
+    call_local(&socket(), request)
 }
 
 fn exposure(i: &Incident) -> &'static str {
@@ -112,6 +108,8 @@ fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("packages") => return packages::run(&args[1..]),
+        // The app runs this on a server, through SSH.
+        Some("rpc") => return relay(&socket(), std::io::stdin().lock(), std::io::stdout().lock()),
         Some(ai::WORKER) => return ai::worker(),
         _ => {}
     }
@@ -137,6 +135,7 @@ fn main() -> Result<()> {
         },
         ["confirm"] => Request::Confirm,
         ["undo"] => Request::Undo,
+        ["config"] => Request::Config,
         _ => {
             println!("{HELP}");
             return Ok(());
@@ -155,6 +154,7 @@ fn main() -> Result<()> {
         Response::Learned(list) if list.is_empty() => println!("Nothing yet. Every connection so far has a rule."),
         Response::Learned(list) if words[..] == ["suggest"] => suggest::print(&list, with_ai, yes)?,
         Response::Learned(list) => list.iter().for_each(|l| println!("{:>7}  {}  ->  {}", l.count, l.program, l.dest)),
+        Response::Config(text) => print!("{text}"),
         Response::Done(text) => println!("{text}"),
         Response::Error(e) => bail!(e),
     }

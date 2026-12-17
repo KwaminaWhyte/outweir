@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
-exclude = ["spikes"]
+exclude = ["spikes", "app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ license = "Apache-2.0"
 [workspace.dependencies]
 sluice-model = { path = "crates/model" }
 sluice-policy = { path = "crates/policy" }
+sluice-client = { path = "crates/client" }
 sluice-correlate = { path = "crates/correlate" }
 sluice-dns = { path = "crates/dns" }
 sluice-packages = { path = "crates/packages" }

@@ -16,7 +16,7 @@ use sluice_correlate::{Engine, Uploads};
 use sluice_dns::{Names, Source, Tunnels};
 use sluice_model::{Dest, Event, Incident, Kind, Mode, Severity};
 use sluice_policy::{Alerts, Config};
-use sluice_protocol::{Learned, MaliciousPackage, RAW_SOCKET, Request, Response, Status};
+use sluice_protocol::{Learned, MaliciousPackage, Request, Response, Status};
 use sluice_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
 use sluice_store::{Seen, Store};
 
@@ -311,7 +311,7 @@ impl Agent {
     fn on_event(&mut self, e: &Event) -> Result<()> {
         let place = match e.kind {
             Kind::Connect | Kind::Datagram if !e.approved => e.dest.map(|d| seen_as(d, e.domain.as_deref())),
-            Kind::RawSocket | Kind::PacketSocket => Some(RAW_SOCKET.into()),
+            Kind::RawSocket | Kind::PacketSocket => Some(sluice_model::RAW_SOCKET.into()),
             _ => None,
         };
         if let Some(dest) = place {
@@ -480,6 +480,7 @@ impl Agent {
                         .collect(),
                 )
             }
+            Request::Config => Response::Config(self.active.text.clone()),
             Request::Apply { config, confirm_within } => {
                 let parsed = Config::parse(&config)?;
                 self.change(

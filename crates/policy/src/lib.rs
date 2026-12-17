@@ -1,9 +1,12 @@
 //! The configuration file: parsing and the checks that stop unsafe rules.
+mod suggest;
+
 use std::{net::IpAddr, path::PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sluice_model::{Mode, Severity, is_interpreter};
+pub use suggest::{Suggestion, suggest};
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
