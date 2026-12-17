@@ -20,8 +20,8 @@ use aya::{
     },
     programs::{BtfTracePoint, CgroupAttachMode, CgroupSkb, CgroupSkbAttachType, CgroupSock, CgroupSockAddr, FEntry, Lsm, links::FdLink},
 };
-use raw::{RawDns, RawEvent, RawFileId, RawReader, RawSettings, RawWatch, fixed_path};
-use sluice_model::{Event, FileId, Mode};
+use raw::{RawDns, RawEvent, RawFileId, RawFlow, RawReader, RawSettings, RawUpload, RawWatch, fixed_path};
+use sluice_model::{Dest, Event, FileId, Mode};
 
 /// One allow rule after names have been turned into kernel identities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -88,6 +88,16 @@ pub struct DnsPacket {
     pub data: Vec<u8>,
 }
 
+/// Bytes one program sent to one address and port since the last look. Loopback isn't counted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Upload {
+    pub pid: u32,
+    pub program: String,
+    pub dest: Dest,
+    pub approved: bool,
+    pub bytes: u64,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lost {
     pub routine: u64,
@@ -101,6 +111,8 @@ pub struct Sensor {
     urgent: RingBuf<MapData>,
     routine: RingBuf<MapData>,
     dns: RingBuf<MapData>,
+    /// Totals at the last look. None until the first one.
+    uploads: Option<StdMap<RawFlow, u64>>,
     settings: RawSettings,
     links: PathBuf,
     /// False when packet sockets can only be stopped by ending the process.
@@ -148,6 +160,7 @@ impl Sensor {
             urgent,
             routine,
             dns,
+            uploads: None,
             settings,
             links,
             lsm,
@@ -352,6 +365,22 @@ impl Sensor {
             let Some(item) = self.routine.next() else { break };
             RawEvent::read(&item).map(&mut each);
         }
+    }
+
+    /// Totals are kept across restarts, so the first look only notes where they stand.
+    pub fn uploads(&mut self) -> Result<Vec<Upload>> {
+        let map: HashMap<_, RawFlow, RawUpload> = HashMap::try_from(self.bpf.map("UPLOADS").context("UPLOADS")?)?;
+        let rows: Vec<(RawFlow, RawUpload)> = map.iter().filter_map(Result::ok).collect();
+        let totals = rows.iter().map(|(k, u)| (*k, u.bytes)).collect();
+        let Some(before) = self.uploads.replace(totals) else {
+            return Ok(vec![]);
+        };
+        let new = |(k, u): &(RawFlow, RawUpload)| {
+            // A smaller total means the kernel dropped the old entry and started again.
+            let old = before.get(k).copied().filter(|b| *b <= u.bytes).unwrap_or(0);
+            (u.bytes > old).then(|| u.describe(u.bytes - old))
+        };
+        Ok(rows.iter().filter_map(new).collect())
     }
 
     pub fn lost(&self) -> Result<Lost> {

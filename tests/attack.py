@@ -142,7 +142,7 @@ agent = None
 
 
 def config(mode, extra=""):
-    top, rest = (extra, "") if extra.startswith("dns_") else ("", extra)
+    top, rest = (extra, "") if extra.startswith(("dns_", "upload_")) else ("", extra)
     return f'mode = "{mode}"\nmanage_ports = [7022]\n' + top + BASE + rest
 
 
@@ -411,6 +411,28 @@ check("dns: and status says so", any("late.example.test" in p for p in ask("stat
 run(ASK + "ask('late.example.test')")
 arrives("dns: a rule by name accepts an address the moment it is answered", BAD, send(BAD))
 sh("umount $(readlink -f /etc/resolv.conf)")
+
+# ---------- unusual uploads ----------
+start("learn", "upload_alert_mb = 1")
+time.sleep(1)
+run(send(GOOD, size=3 << 20))
+run("""import threading
+l=socket.create_server(('127.0.0.1',9555))
+def eat():
+    c,_=l.accept()
+    while c.recv(1<<16): pass
+threading.Thread(target=eat).start()
+s=socket.create_connection(('127.0.0.1',9555)); s.sendall(b'x'*(3<<20)); s.close()
+""")
+run(send(BAD, size=3 << 20))
+surge = lambda: [i for i in incidents() if "far more data" in i["title"]]
+check("uploads: a surge to a place without a rule is a warning", until(surge, 15) and surge()[0]["severity"] == "warning", incidents())
+check("uploads: approved and local traffic stay quiet", len(surge()) == 1 and [str(BAD) in d for d in surge()[0]["destinations"]] == [True], surge())
+size = surge()[0]["bytes_sent"]
+check("uploads: the size is about right", 3 << 20 <= size < 3.5 * (1 << 20), size)
+start("learn", "upload_alert_mb = 1", keep=True)
+time.sleep(12)
+check("uploads: a restart doesn't count the same bytes again", len(surge()) == 1 and surge()[0]["bytes_sent"] == size, surge())
 
 # ---------- packages and AI help ----------
 start("learn", ALERTS)

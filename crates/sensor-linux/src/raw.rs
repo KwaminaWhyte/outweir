@@ -1,7 +1,7 @@
 //! Memory layouts shared with `bpf/sluice.bpf.c`. Keep the two in step.
 use std::path::Path;
 
-use crate::DnsPacket;
+use crate::{DnsPacket, Upload};
 use anyhow::{Context, Result};
 use aya::Pod;
 use sluice_model::{Dest, Event, FileId, Kind, is_interpreter};
@@ -85,6 +85,26 @@ shared!(
     }
 );
 
+shared!(
+    struct RawFlow {
+        exe: RawFileId,
+        cgroup: u64,
+        dest: RawDest,
+        pad: u32,
+    }
+);
+shared!(
+    struct RawUpload {
+        bytes: u64,
+        pid: u32,
+        approved: u32,
+        dest: RawDest,
+        pad: u32,
+        exe: [u8; 128],
+        args: [u8; 128],
+    }
+);
+
 impl From<FileId> for RawFileId {
     fn from(f: FileId) -> Self {
         Self { ino: f.ino, dev: f.dev }
@@ -147,6 +167,28 @@ impl RawDns {
     }
 }
 
+impl From<RawDest> for Dest {
+    fn from(d: RawDest) -> Self {
+        Self {
+            ip: crate::canonical(d.addr),
+            port: d.port,
+            proto: d.proto,
+        }
+    }
+}
+
+impl RawUpload {
+    pub(crate) fn describe(&self, bytes: u64) -> Upload {
+        Upload {
+            pid: self.pid,
+            program: program(&exe_path(&self.exe, self.pid, b"unknown"), &self.args),
+            dest: self.dest.into(),
+            approved: self.approved != 0,
+            bytes,
+        }
+    }
+}
+
 impl RawEvent {
     pub(crate) fn read(bytes: &[u8]) -> Option<Event> {
         if bytes.len() < size_of::<Self>() {
@@ -166,11 +208,7 @@ impl RawEvent {
             _ => return None,
         };
         let exe = exe_path(&r.exe, r.pid, &r.comm);
-        let dest = (r.dest.port != 0 || r.dest.addr != [0; 16]).then(|| Dest {
-            ip: crate::canonical(r.dest.addr),
-            port: r.dest.port,
-            proto: r.dest.proto,
-        });
+        let dest = (r.dest.port != 0 || r.dest.addr != [0; 16]).then(|| r.dest.into());
         Some(Event {
             kind,
             taint: r.taint,

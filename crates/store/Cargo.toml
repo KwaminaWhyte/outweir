@@ -9,6 +9,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+sluice-correlate.workspace = true
 sluice-model.workspace = true
 anyhow.workspace = true
 rusqlite.workspace = true

@@ -28,6 +28,9 @@ pub struct Config {
     pub rule: Vec<Rule>,
     #[serde(default)]
     pub watch: Vec<Watch>,
+    /// Least sent to one place in an hour that can count as unusual, in MB. Zero turns this off.
+    #[serde(default = "upload_alert_mb")]
+    pub upload_alert_mb: u64,
     /// Folders searched for lockfiles once a day.
     #[serde(default = "package_paths")]
     pub package_paths: Vec<PathBuf>,
@@ -149,6 +152,9 @@ fn ssh() -> Vec<u16> {
 }
 fn warning() -> Option<Severity> {
     Some(Severity::Warning)
+}
+fn upload_alert_mb() -> u64 {
+    100
 }
 fn package_paths() -> Vec<PathBuf> {
     ["/srv", "/opt", "/var/www", "/home", "/root"].map(PathBuf::from).to_vec()

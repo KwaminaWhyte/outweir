@@ -8,6 +8,10 @@ mode = "learn"
 # Domains with many odd-looking lookups that you trust, such as spam block lists.
 # dns_ignore = ["zen.spamhaus.org"]
 
+# Warn when a program sends at least this many MB to one place in an hour, and over 4 times
+# its busiest hour so far. 0 turns this off.
+# upload_alert_mb = 100
+
 # [[rule]]
 # name  = "API to Postgres"
 # who   = { unit = "api.service", exe = "/srv/api/bin/api" }

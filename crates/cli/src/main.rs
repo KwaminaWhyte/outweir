@@ -46,7 +46,7 @@ fn exposure(i: &Incident) -> &'static str {
         Some(Exposure::Likely) => "Likely exposed",
         Some(Exposure::Possible) => "Possibly exposed",
         Some(Exposure::ReadSendBlocked) => "Read, send blocked",
-        None => "No secret sent",
+        None => "No known secret",
     }
 }
 
@@ -86,9 +86,10 @@ fn show(i: &Incident) {
     }
     println!("Result    {}", exposure(i));
     println!(
-        "Sent      {}{} bytes after the read, {} attempts blocked",
+        "Sent      {}{} bytes{}, {} attempts blocked",
         if i.bytes_sent > 0 { "at least " } else { "" },
         i.bytes_sent,
+        if i.files.is_empty() { "" } else { " after the read" },
         i.blocked
     );
     i.programs.iter().for_each(|p| println!("Program   {p}"));

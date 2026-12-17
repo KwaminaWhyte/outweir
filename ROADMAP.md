@@ -1,11 +1,11 @@
 # Roadmap
 
-**About 27% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
+**About 28% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
 
 | Milestone | Share of v1 | Done |
 |---|---|---|
 | M0 Prove the risky parts | 10% | 50% |
-| M1 Linux agent | 25% | 70% |
+| M1 Linux agent | 25% | 75% |
 | M2 Desktop app | 20% | 0% |
 | M3 macOS protection | 15% | 0% |
 | M4 Windows protection | 15% | 0% |
@@ -30,7 +30,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Attack tests pass on Ubuntu 24.04, Debian 13 and Fedora 45 (arm64)
 - [x] Show destination names, and keep rules by name up to date from real lookups
 - [x] Detect DNS tunnelling, and cut it off for programs that read a secret
-- [ ] Detect unusual upload volume
+- [x] Warn when a program sends far more than usual
 - [ ] Follow secrets through pipes, local sockets and shared memory
 - [ ] Rules for containers
 - [ ] Attack tests pass on x86 and older kernels

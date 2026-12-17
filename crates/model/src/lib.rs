@@ -36,6 +36,8 @@ pub enum Kind {
     SendBlocked,
     /// Data hidden in name lookups. Found by the agent, not the kernel.
     DnsTunnel,
+    /// Far more data than usual. Also found by the agent.
+    Upload,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

@@ -1,7 +1,11 @@
 //! Turns events into incidents. Every incident can say why it exists.
+mod uploads;
+
 use std::collections::{BTreeMap, HashMap};
 
 use sluice_model::{Event, Exposure, Incident, Kind, SecretFile, Severity};
+
+pub use uploads::{KEEP_HOURS, Row, Uploads};
 
 const MAX_OPEN: usize = 4096;
 const MAX_LIST: usize = 50;
@@ -11,6 +15,7 @@ enum Key {
     Theft(u64),
     Blocked(String, String),
     Tunnel(String, String),
+    Upload(String, String, u64),
 }
 
 #[derive(Default)]
@@ -73,7 +78,26 @@ impl Engine {
         }
         if e.taint == 0 {
             return match e.kind {
-                Kind::DnsTunnel => self.on_plain_tunnel(e, now),
+                Kind::DnsTunnel => Some(self.warn(
+                    Key::Tunnel(e.program.clone(), e.domain.clone().unwrap_or_default()),
+                    'd',
+                    "A program may be sending data inside name lookups",
+                    "If you trust this domain, add it to `dns_ignore` in the config.",
+                    e,
+                    now,
+                )),
+                Kind::Upload => {
+                    let dest = e.domain.clone().or(e.dest.map(|d| d.to_string())).unwrap_or_default();
+                    // One alert a day for the same program and destination.
+                    Some(self.warn(
+                        Key::Upload(e.program.clone(), dest, now / 86400),
+                        'u',
+                        "A program sent far more data than usual",
+                        "If this is expected, nothing is needed: it becomes part of what is normal. If not, stop the program and check what it read.",
+                        e,
+                        now,
+                    ))
+                }
                 _ if e.denied => self.on_plain_block(e, now),
                 _ => None,
             };
@@ -212,32 +236,32 @@ impl Engine {
         })
     }
 
-    fn on_plain_tunnel(&mut self, e: &Event, now: u64) -> Option<Change> {
-        let key = Key::Tunnel(e.program.clone(), e.domain.clone().unwrap_or_default());
+    /// `kind` keeps IDs from different detectors apart.
+    fn warn(&mut self, key: Key, kind: char, title: &str, advice: &str, e: &Event, now: u64) -> Change {
         let fresh = !self.open.contains_key(&key);
         self.make_room();
         let i = self.open.entry(key).or_insert_with(|| Incident {
-            id: format!("{now:x}-d{:04x}", e.pid & 0xffff),
+            id: format!("{now:x}-{kind}{:04x}", e.pid & 0xffff),
             started: now,
             updated: now,
             severity: Severity::Warning,
-            title: "A program may be sending data inside name lookups".into(),
+            title: title.into(),
             programs: vec![e.program.clone()],
             files: vec![],
             destinations: vec![],
             bytes_sent: 0,
             blocked: 0,
             exposure: None,
-            advice: vec!["If you trust this domain, add it to `dns_ignore` in the config.".into()],
+            advice: vec![advice.into()],
             incomplete: false,
         });
         add_target(&mut i.destinations, e);
         i.bytes_sent += e.bytes;
         i.updated = now;
-        Some(Change {
+        Change {
             incident: i.clone(),
             alert: fresh,
-        })
+        }
     }
 
     fn make_room(&mut self) {

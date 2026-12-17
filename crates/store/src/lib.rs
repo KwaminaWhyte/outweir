@@ -3,6 +3,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
+use sluice_correlate::{KEEP_HOURS, Row as Upload};
 use sluice_model::Incident;
 
 const KEEP_SECONDS: i64 = 30 * 24 * 3600;
@@ -33,6 +34,7 @@ impl Store {
             "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
              CREATE TABLE IF NOT EXISTS incident (id TEXT PRIMARY KEY, updated INTEGER NOT NULL, body TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS observed (program TEXT, dest TEXT, count INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (program, dest));
+             CREATE TABLE IF NOT EXISTS upload (program TEXT, dest TEXT, hour INTEGER, bytes INTEGER NOT NULL, PRIMARY KEY (program, dest, hour));
              CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, channel TEXT NOT NULL, body TEXT NOT NULL,
                 attempts INTEGER NOT NULL DEFAULT 0, due INTEGER NOT NULL, error TEXT);
              CREATE TABLE IF NOT EXISTS setting (name TEXT PRIMARY KEY, value TEXT NOT NULL);",
@@ -84,6 +86,28 @@ impl Store {
                 },
                 r.get::<_, i64>(2)? as u64,
             ))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn save_uploads(&mut self, rows: &[Upload]) -> Result<()> {
+        let tx = self.0.transaction()?;
+        for r in rows {
+            tx.prepare_cached("INSERT OR REPLACE INTO upload VALUES (?1, ?2, ?3, ?4)")?
+                .execute(params![r.program, r.dest, r.hour as i64, r.bytes as i64])?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    pub fn uploads(&self) -> Result<Vec<Upload>> {
+        let mut q = self.0.prepare("SELECT program, dest, hour, bytes FROM upload")?;
+        let rows = q.query_map([], |r| {
+            Ok(Upload {
+                program: r.get(0)?,
+                dest: r.get(1)?,
+                hour: r.get::<_, i64>(2)? as u64,
+                bytes: r.get::<_, i64>(3)? as u64,
+            })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -159,6 +183,8 @@ impl Store {
         let old = now as i64 - KEEP_SECONDS;
         self.0.execute("DELETE FROM incident WHERE updated < ?1", [old])?;
         self.0.execute("DELETE FROM observed WHERE last < ?1", [old])?;
+        let hour = (now / 3600).saturating_sub(KEEP_HOURS);
+        self.0.execute("DELETE FROM upload WHERE hour < ?1", [hour as i64])?;
         Ok(())
     }
 }

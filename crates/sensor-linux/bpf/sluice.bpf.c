@@ -29,6 +29,9 @@
 #define SECOND 1000000000ULL
 #define COPY_WINDOW (600 * SECOND)
 #define EVENTS_PER_SECOND 200
+// Packets this small are mostly acknowledgements of a download.
+#define SMALL_PACKET 100
+#define LOOPBACK 1
 #define PROC_MAGIC 0x9fa0
 #define SYSFS_MAGIC 0x62656572
 #define CGROUP2_MAGIC 0x63677270
@@ -59,6 +62,8 @@ struct settings { __u32 mode; __u32 shapes; };
 struct budget_key { __u32 pid; __u32 kind; };
 struct budget { __u64 since; __u64 used; };
 struct dest { __u8 addr[16]; __u16 port; __u8 proto; __u8 pad; };
+struct flow { struct file_id exe; __u64 cgroup; struct dest dest; __u32 pad; };
+struct upload { __u64 bytes; __u32 pid, approved; struct dest dest; __u32 pad; struct proc_info proc; };
 struct recent { struct dest dest; __u32 pid; __u32 what; };
 struct rule_key {
     __u32 prefix;
@@ -113,11 +118,14 @@ MAP(LOST, BPF_MAP_TYPE_ARRAY, 3, __u32, __u64);
 MAP(BUDGET, BPF_MAP_TYPE_LRU_HASH, 8192, struct budget_key, struct budget);
 MAP(SCRATCH, BPF_MAP_TYPE_PERCPU_ARRAY, 2, __u32, char[PATH_LEN]);
 MAP(PROC_SCRATCH, BPF_MAP_TYPE_PERCPU_ARRAY, 1, __u32, struct proc_info);
+MAP(UPLOAD_SCRATCH, BPF_MAP_TYPE_PERCPU_ARRAY, 1, __u32, struct upload);
 // Kept so that hooks left by an old agent recognise the new one during a restart.
 KEPT(AGENTS, BPF_MAP_TYPE_HASH, 16, __u32, __u8);
 KEPT(TAINTED, BPF_MAP_TYPE_LRU_HASH, 65536, __u32, struct taint);
 KEPT(COPIES, BPF_MAP_TYPE_LRU_HASH, 16384, struct file_id, struct copy);
 KEPT(OUTBOUND, BPF_MAP_TYPE_LRU_HASH, 65536, __u64, struct outbound);
+KEPT(FLOWS, BPF_MAP_TYPE_LRU_HASH, 16384, __u64, struct flow);
+KEPT(UPLOADS, BPF_MAP_TYPE_LRU_HASH, 4096, struct flow, struct upload);
 KEPT(BLOCKED, BPF_MAP_TYPE_LRU_HASH, 16384, __u64, __u8);
 struct {
     __uint(type, BPF_MAP_TYPE_LPM_TRIE);
@@ -255,6 +263,55 @@ static __always_inline int approved(struct settings *s, const struct dest *d)
     return 0;
 }
 
+static __always_inline int same_dest(const struct dest *a, const struct dest *b)
+{
+    const __u32 *x = (const void *)a, *y = (const void *)b;
+    return x[0] == y[0] && x[1] == y[1] && x[2] == y[2] && x[3] == y[3] && x[4] == y[4];
+}
+
+// Remembers who opened this socket, so `count_upload` can add its bytes to the right total.
+static __always_inline void track_upload(__u64 cookie, const struct dest *d, __u32 pid, __u32 ok)
+{
+    __u32 zero = 0;
+    // UDP sockets come through here for every datagram.
+    struct flow *known = bpf_map_lookup_elem(&FLOWS, &cookie);
+    struct upload *u = known && same_dest(&known->dest, d) ? bpf_map_lookup_elem(&UPLOADS, known) : 0;
+    if (u) {
+        u->approved = ok;
+        return;
+    }
+    struct flow f = { .cgroup = bpf_get_current_cgroup_id(), .dest = *d };
+    exe_id(&f.exe);
+    bpf_map_update_elem(&FLOWS, &cookie, &f, BPF_ANY);
+    u = bpf_map_lookup_elem(&UPLOADS, &f);
+    if (u) {
+        u->pid = pid;
+        u->approved = ok;
+        return;
+    }
+    u = bpf_map_lookup_elem(&UPLOAD_SCRATCH, &zero);
+    if (!u)
+        return;
+    __builtin_memset(u, 0, sizeof(*u));
+    u->pid = pid;
+    u->approved = ok;
+    u->dest = *d;
+    struct proc_info *p = bpf_map_lookup_elem(&PROCS, &pid);
+    if (p)
+        u->proc = *p;
+    bpf_map_update_elem(&UPLOADS, &f, u, BPF_NOEXIST);
+}
+
+static __always_inline void count_upload(struct __sk_buff *skb, __u64 cookie)
+{
+    if (skb->len <= SMALL_PACKET || skb->ifindex == LOOPBACK)
+        return;
+    struct flow *f = bpf_map_lookup_elem(&FLOWS, &cookie);
+    struct upload *u = f ? bpf_map_lookup_elem(&UPLOADS, f) : 0;
+    if (u)
+        __sync_fetch_and_add(&u->bytes, skb->len);
+}
+
 // Returns 1 to allow, 0 to deny with EPERM.
 static __always_inline int decide(struct bpf_sock_addr *ctx, struct dest *d, __u8 kind)
 {
@@ -267,8 +324,10 @@ static __always_inline int decide(struct bpf_sock_addr *ctx, struct dest *d, __u
     __u64 taint = taint_of(pid), cookie = bpf_get_socket_cookie(ctx);
     struct outbound o = { .approved = is_agent(pid) || approved(s, d) };
     int deny = !o.approved && (s->mode >= ENFORCE || (s->mode == GUARD && taint));
-    if (!deny)
+    if (!deny) {
         bpf_map_update_elem(&OUTBOUND, &cookie, &o, BPF_ANY);
+        track_upload(cookie, d, pid, o.approved);
+    }
     if (!deny && d->port == DNS_PORT)
         bpf_map_update_elem(&DNS_SOCKETS, &cookie, &pid, BPF_ANY);
     if (!o.approved || taint)
@@ -478,19 +537,27 @@ SEC("cgroup_skb/ingress") int on_ingress(struct __sk_buff *skb)
     return 1;
 }
 
-SEC("cgroup_skb/egress") int on_egress(struct __sk_buff *skb)
+static __always_inline int may_leave(struct __sk_buff *skb, __u64 cookie)
 {
-    __u64 cookie = bpf_get_socket_cookie(skb);
     if (bpf_map_lookup_elem(&BLOCKED, &cookie) || !watch_dns(skb, cookie, 1))
         return 0;
     struct settings *s = settings();
-    if (!s || s->mode != ISOLATE || skb->ifindex == 1)
+    if (!s || s->mode != ISOLATE || skb->ifindex == LOOPBACK)
         return 1;
     struct outbound *o = bpf_map_lookup_elem(&OUTBOUND, &cookie);
     if (o && o->approved)
         return 1;
     __u16 port = skb->local_port;
     return !o && bpf_map_lookup_elem(&MANAGE, &port) != 0;
+}
+
+SEC("cgroup_skb/egress") int on_egress(struct __sk_buff *skb)
+{
+    __u64 cookie = bpf_get_socket_cookie(skb);
+    if (!may_leave(skb, cookie))
+        return 0;
+    count_upload(skb, cookie);
+    return 1;
 }
 
 static __always_inline void file_id(struct file *file, struct file_id *id)

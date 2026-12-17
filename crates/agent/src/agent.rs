@@ -12,9 +12,9 @@ use std::{
 
 use anyhow::{Context, Result};
 use sluice_alert::{Alert, channels};
-use sluice_correlate::Engine;
+use sluice_correlate::{Engine, Uploads};
 use sluice_dns::{Names, Source, Tunnels};
-use sluice_model::{Event, Incident, Kind, Mode, Severity};
+use sluice_model::{Dest, Event, Incident, Kind, Mode, Severity};
 use sluice_policy::{Alerts, Config};
 use sluice_protocol::{Learned, MaliciousPackage, Request, Response, Status};
 use sluice_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
@@ -28,6 +28,7 @@ use crate::{
 
 const TICK: Duration = Duration::from_millis(50);
 const REFRESH: Duration = Duration::from_secs(5);
+const COUNT_UPLOADS: Duration = Duration::from_secs(10);
 const MAX_SEEN: usize = 10_000;
 
 #[derive(Clone)]
@@ -52,6 +53,7 @@ struct Agent {
     engine: Engine,
     names: Names,
     tunnels: Tunnels,
+    uploads: Uploads,
     active: Active,
     /// What to return to, and when, unless the change is confirmed.
     undo: Option<(Active, Instant)>,
@@ -77,6 +79,11 @@ fn write_atomic(path: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
+/// Addresses behind one name change often, so the name alone makes a readable list.
+fn seen_as(d: Dest, name: Option<&str>) -> String {
+    name.map_or_else(|| d.to_string(), |n| format!("{n}:{} ({})", d.port, d.protocol()))
+}
+
 fn open_packet_sockets() -> usize {
     fs::read_to_string("/proc/net/packet").map_or(0, |t| t.lines().count().saturating_sub(1))
 }
@@ -95,6 +102,7 @@ pub fn run(paths: Paths) -> Result<()> {
         .unwrap_or_default()
         .trim()
         .to_string();
+    let uploads = Uploads::load(store.uploads()?);
     let mut agent = Agent {
         paths,
         sensor,
@@ -103,6 +111,7 @@ pub fn run(paths: Paths) -> Result<()> {
         engine: Engine::default(),
         names: Names::default(),
         tunnels: Tunnels::default(),
+        uploads,
         active,
         undo: None,
         pushed: KernelConfig::default(),
@@ -120,7 +129,7 @@ pub fn run(paths: Paths) -> Result<()> {
     server::start(&agent.paths.socket, tx)?;
     println!("sluiced is running in {:?} mode", agent.active.mode());
 
-    let (mut next_refresh, mut next_prune) = (Instant::now() + REFRESH, Instant::now());
+    let (mut next_refresh, mut next_prune, mut next_count) = (Instant::now() + REFRESH, Instant::now(), Instant::now());
     loop {
         let call = calls.recv_timeout(TICK);
         // Before answering, so a reply always reflects what has already happened.
@@ -137,6 +146,10 @@ pub fn run(paths: Paths) -> Result<()> {
             next_refresh = Instant::now() + REFRESH;
             report(agent.refresh());
             report(agent.flush());
+        }
+        if next_count <= Instant::now() {
+            next_count = Instant::now() + COUNT_UPLOADS;
+            report(agent.count_uploads());
         }
         if next_prune <= Instant::now() {
             next_prune = Instant::now() + Duration::from_secs(3600);
@@ -277,11 +290,7 @@ impl Agent {
         if let Some(d) = e.dest.filter(|_| !e.approved && matches!(e.kind, Kind::Connect | Kind::Datagram)) {
             let key = Seen {
                 program: e.program.clone(),
-                // Addresses behind one name change often, so the name alone makes a readable list.
-                dest: e
-                    .domain
-                    .as_ref()
-                    .map_or_else(|| d.to_string(), |n| format!("{n}:{} ({})", d.port, d.protocol())),
+                dest: seen_as(d, e.domain.as_deref()),
             };
             if self.seen.len() < MAX_SEEN || self.seen.contains_key(&key) {
                 *self.seen.entry(key).or_default() += 1;
@@ -304,6 +313,32 @@ impl Agent {
             }
         }
         Ok(())
+    }
+
+    fn count_uploads(&mut self) -> Result<()> {
+        let limit = self.active.config.upload_alert_mb.saturating_mul(1 << 20);
+        for u in self.sensor.uploads()? {
+            let domain = self.names.get(u.pid, u.dest.ip).map(str::to_string);
+            let place = seen_as(u.dest, domain.as_deref());
+            let Some(bytes) = self.uploads.add(&u.program, &place, u.bytes, u.approved, limit, now()) else {
+                continue;
+            };
+            self.on_event(&Event {
+                kind: Kind::Upload,
+                taint: 0,
+                pid: u.pid,
+                ppid: 0,
+                uid: 0,
+                program: u.program,
+                dest: Some(u.dest),
+                domain,
+                bytes,
+                file: 0,
+                denied: false,
+                approved: u.approved,
+            })?;
+        }
+        self.store.save_uploads(&self.uploads.unsaved())
     }
 
     /// The same package is found again every day, but only alerts the first time.

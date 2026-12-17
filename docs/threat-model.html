@@ -65,8 +65,8 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <div class="tw"><table><tr><th>ID</th><th>Threat</th><th>v1 response</th><th>What remains</th><th>Coverage</th></tr>
 <tr><td>T1</td><td>Package script reads secrets and posts them to a new host</td><td>Link read to connection, block, alert</td><td>In Learn mode, or if the first send is fast, some data may leave</td><td><span class="t o">Strong</span></td></tr>
 <tr><td>T2</td><td>Infostealer copies browser stores</td><td>Watch browser stores; only the browser should read them</td><td>Malware injected into the browser looks like the browser</td><td><span class="t o">Strong</span></td></tr>
-<tr><td>T3</td><td>Hacked web service sends out a database</td><td>Per-service allowlist, volume alert</td><td>Data returned through the service's own web responses is inbound-initiated and not blocked</td><td><span class="t w">Partial</span></td></tr>
-<tr><td>T4</td><td>Theft through GitHub, Google Drive, Slack or S3</td><td>Limit which programs may reach them; flag secret reads first</td><td>An approved program can still upload to an attacker's account</td><td><span class="t w">Partial</span></td></tr>
+<tr><td>T3</td><td>Hacked web service sends out a database</td><td>Per-service allowlist, volume warning</td><td>Data returned through the service's own web responses is inbound-initiated and not blocked</td><td><span class="t w">Partial</span></td></tr>
+<tr><td>T4</td><td>Theft through GitHub, Google Drive, Slack or S3</td><td>Limit which programs may reach them; flag secret reads first; warn when a program sends over 4 times its busiest hour</td><td>An approved program can still upload to an attacker's account, if it stays near its usual volume</td><td><span class="t w">Partial</span></td></tr>
 <tr><td>T5</td><td>DNS tunnelling</td><td>Only approved resolvers; flag odd query patterns</td><td>Slow tunnelling can look normal</td><td><span class="t w">Partial</span></td></tr>
 <tr><td>T6</td><td>Code injected into, or launched through, an approved program</td><td>Check signature, script and parent; restrict interpreters</td><td>In-memory injection may go unseen</td><td><span class="t w">Partial</span></td></tr>
 <tr><td>T7</td><td>One process reads, another sends</td><td>Follow child processes, and files copied in the last 10 minutes</td><td>Transfer through a pipe, local socket or shared memory to an unrelated process</td><td><span class="t w">Partial</span></td></tr>
@@ -147,6 +147,7 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <li>Log shippers that read a marked service's log may be blocked in Guard mode unless their destination has a rule.</li>
 <li>x86 kernels are untested.</li>
 <li>A newly created secret file isn't watched for up to 5 seconds.</li>
+<li>Upload warnings come after the fact, once a program passes 100 MB in an hour to one place. Slow uploads, or uploads split across many places, stay under it. An approved destination isn't judged until it has a day of history. Replies to incoming connections aren't counted, and neither are connections opened before Sluice first started.</li>
 <li>The AI can still be wrong or talked into a misleading explanation. The recorded facts are always shown above it.</li>
 <li>The package check knows only what is in lockfiles and public lists, so a new malicious package is missed until someone reports it.</li></ul>
 
