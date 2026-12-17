@@ -186,7 +186,9 @@ impl Sensor {
         let btf = Btf::from_sys_fs().context("this kernel has no BTF type information")?;
         for (name, hook) in [
             ("on_file_open", "security_file_open"),
-            ("on_file_write", "security_file_permission"),
+            ("on_file_use", "security_file_permission"),
+            ("on_socket_read", "security_socket_recvmsg"),
+            ("on_socket_free", "security_sk_free"),
         ] {
             self.fentry(name, hook, &btf)?;
         }

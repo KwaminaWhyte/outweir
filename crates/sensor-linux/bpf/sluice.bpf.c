@@ -8,6 +8,7 @@
 #include <bpf/bpf_helpers.h>
 #include <bpf/bpf_tracing.h>
 
+#define AF_UNIX 1
 #define AF_INET 2
 #define AF_INET6 10
 #define AF_PACKET 17
@@ -16,8 +17,13 @@
 #define EPERM 1
 #define SIGKILL 9
 #define MAY_WRITE 2
+#define MAY_READ 4
 #define S_IFMT 0170000
 #define S_IFREG 0100000
+#define S_IFIFO 0010000
+#define PIDTYPE_SID 3
+// Not a device number, so local sockets can share a map with pipes.
+#define SOCKET_DEV (~0ULL)
 #define PATH_LEN 256
 #define TEXT_LEN 128
 #define DNS_PORT 53
@@ -46,14 +52,20 @@ struct super_block { __u32 s_dev; unsigned long s_magic; } CORE;
 struct inode { __u16 i_mode; unsigned long i_ino; struct super_block *i_sb; } CORE;
 struct file { struct path f_path; struct inode *f_inode; } CORE;
 struct mm_struct { struct file *exe_file; unsigned long arg_start; unsigned long arg_end; } CORE;
-struct task_struct { int pid; int tgid; struct mm_struct *mm; struct task_struct *real_parent; } CORE;
+struct upid { int nr; } CORE;
+struct pid { struct upid numbers[1]; } CORE;
+struct signal_struct { struct pid *pids[4]; } CORE;
+struct task_struct { int pid; int tgid; struct mm_struct *mm; struct task_struct *real_parent; struct signal_struct *signal; } CORE;
 struct linux_binprm { const char *filename; } CORE;
-struct sock {} CORE;
+struct sock_common { unsigned short skc_family; } CORE;
+struct sock { struct sock_common __sk_common; } CORE;
+struct unix_sock { struct sock *peer; } CORE;
 struct socket { struct sock *sk; } CORE;
 
 struct file_id { __u64 ino; __u64 dev; };
 struct taint { __u64 id; };
 struct copy { __u64 taint; __u64 ns; };
+struct channel { __u64 taint, ns, cgroup; __u32 session, pad; };
 struct watch { __u32 file; __u32 group; };
 struct reader { struct file_id exe; __u64 group; };
 struct outbound { __u64 bytes; __u64 reported; __u32 approved; __u32 told; };
@@ -110,6 +122,8 @@ MAP(PACKET_OK, BPF_MAP_TYPE_HASH, 256, struct file_id, __u8);
 MAP(MANAGE, BPF_MAP_TYPE_HASH, 64, __u16, __u8);
 MAP(PROBE, BPF_MAP_TYPE_HASH, 64, __u32, struct file_id);
 MAP(PROCS, BPF_MAP_TYPE_LRU_HASH, 32768, __u32, struct proc_info);
+// The pipe or local socket each process last read from.
+MAP(HEARD, BPF_MAP_TYPE_LRU_HASH, 32768, __u32, struct file_id);
 MAP(RECENT, BPF_MAP_TYPE_LRU_HASH, 16384, struct recent, __u64);
 MAP(DNS_SOCKETS, BPF_MAP_TYPE_LRU_HASH, 16384, __u64, __u32);
 MAP(DNS_RATE, BPF_MAP_TYPE_LRU_HASH, 4096, __u64, struct budget);
@@ -123,6 +137,7 @@ MAP(UPLOAD_SCRATCH, BPF_MAP_TYPE_PERCPU_ARRAY, 1, __u32, struct upload);
 KEPT(AGENTS, BPF_MAP_TYPE_HASH, 16, __u32, __u8);
 KEPT(TAINTED, BPF_MAP_TYPE_LRU_HASH, 65536, __u32, struct taint);
 KEPT(COPIES, BPF_MAP_TYPE_LRU_HASH, 16384, struct file_id, struct copy);
+KEPT(CHANNELS, BPF_MAP_TYPE_LRU_HASH, 16384, struct file_id, struct channel);
 KEPT(OUTBOUND, BPF_MAP_TYPE_LRU_HASH, 65536, __u64, struct outbound);
 KEPT(FLOWS, BPF_MAP_TYPE_LRU_HASH, 16384, __u64, struct flow);
 KEPT(UPLOADS, BPF_MAP_TYPE_LRU_HASH, 4096, struct flow, struct upload);
@@ -228,6 +243,53 @@ static __always_inline __u64 taint_of(__u32 pid)
     return t ? t->id : 0;
 }
 
+static __always_inline __u32 session(void)
+{
+    struct task_struct *task = (void *)bpf_get_current_task();
+    return BPF_CORE_READ(task, signal, pids[PIDTYPE_SID], numbers[0].nr);
+}
+
+// Marks this process if it may have received a secret through `id`. Readers elsewhere, such as
+// log collectors, aren't marked: they read from everyone and would soon all be blocked.
+static __always_inline __u64 check_channel(__u32 pid, const struct file_id *id)
+{
+    struct channel *c = bpf_map_lookup_elem(&CHANNELS, id);
+    if (!c || bpf_ktime_get_ns() - c->ns > COPY_WINDOW)
+        return 0;
+    int same_group = bpf_get_current_ancestor_cgroup_id(1) && bpf_get_current_cgroup_id() == c->cgroup;
+    if (!same_group && session() != c->session)
+        return 0;
+    struct taint t = { .id = c->taint };
+    bpf_map_update_elem(&TAINTED, &pid, &t, BPF_ANY);
+    emit(COPY_READ, 0, 0, t.id, 0, 0, 0);
+    return t.id;
+}
+
+// A read is seen before it waits for data, so what arrived is judged at the next step instead:
+// another read, a connection, a send, a write or a new child.
+static __always_inline __u64 taint_now(__u32 pid)
+{
+    __u64 taint = taint_of(pid);
+    struct file_id *id = taint ? 0 : bpf_map_lookup_elem(&HEARD, &pid);
+    return id ? check_channel(pid, id) : taint;
+}
+
+static __always_inline void hear(const struct file_id *id)
+{
+    __u32 pid = tgid();
+    if (taint_now(pid) || is_agent(pid) || check_channel(pid, id))
+        return;
+    struct file_id *last = bpf_map_lookup_elem(&HEARD, &pid);
+    if (!last || last->ino != id->ino || last->dev != id->dev)
+        bpf_map_update_elem(&HEARD, &pid, id, BPF_ANY);
+}
+
+static __always_inline void tell(const struct file_id *id, __u64 taint)
+{
+    struct channel c = { .taint = taint, .ns = bpf_ktime_get_ns(), .cgroup = bpf_get_current_cgroup_id(), .session = session() };
+    bpf_map_update_elem(&CHANNELS, id, &c, BPF_ANY);
+}
+
 // Tries only the rule shapes in use: exe, unit, port and protocol may each be "any".
 static __always_inline int approved(struct settings *s, const struct dest *d)
 {
@@ -321,7 +383,7 @@ static __always_inline int decide(struct bpf_sock_addr *ctx, struct dest *d, __u
     d->port = bpf_ntohs((__u16)ctx->user_port);
     d->proto = ctx->protocol;
     __u32 pid = tgid();
-    __u64 taint = taint_of(pid), cookie = bpf_get_socket_cookie(ctx);
+    __u64 taint = taint_now(pid), cookie = bpf_get_socket_cookie(ctx);
     struct outbound o = { .approved = is_agent(pid) || approved(s, d) };
     int deny = !o.approved && (s->mode >= ENFORCE || (s->mode == GUARD && taint));
     if (!deny) {
@@ -363,7 +425,7 @@ static __always_inline int refuse_socket(__u8 kind)
     struct settings *s = settings();
     if (!s || s->mode == LEARN)
         return 0;
-    __u64 taint = taint_of(tgid());
+    __u64 taint = taint_now(tgid());
     if (!taint) {
         struct file_id exe = {};
         if (s->mode == GUARD)
@@ -400,10 +462,18 @@ SEC("fentry/security_socket_create") int BPF_PROG(on_packet_kill, int family, in
 // Returns 1 when this send must not happen.
 static __always_inline int refuse_send(struct socket *sock, int size)
 {
-    __u64 taint = taint_of(tgid());
+    __u64 taint = taint_now(tgid());
     struct settings *s = settings();
-    if (!taint || !s || size <= 0)
+    struct sock *sk = sock->sk;
+    if (!taint || !s || size <= 0 || !sk)
         return 0;
+    if (sk->__sk_common.skc_family == AF_UNIX) {
+        struct unix_sock *u = (void *)sk;
+        struct file_id id = { .ino = (__u64)BPF_CORE_READ(u, peer), .dev = SOCKET_DEV };
+        if (id.ino)
+            tell(&id, taint);
+        return 0;
+    }
     __u64 cookie = bpf_get_socket_cookie(sock->sk);
     struct outbound *o = bpf_map_lookup_elem(&OUTBOUND, &cookie);
     if (!o)
@@ -441,6 +511,26 @@ SEC("fentry/security_socket_sendmsg") int BPF_PROG(on_send_drop, struct socket *
         __u8 one = 1;
         bpf_map_update_elem(&BLOCKED, &cookie, &one, BPF_ANY);
     }
+    return 0;
+}
+
+SEC("fentry/security_socket_recvmsg") int BPF_PROG(on_socket_read, struct socket *sock)
+{
+    struct sock *sk = sock->sk;
+    if (!sk || sk->__sk_common.skc_family != AF_UNIX)
+        return 0;
+    struct file_id id = { .ino = (__u64)sk, .dev = SOCKET_DEV };
+    hear(&id);
+    return 0;
+}
+
+// The next socket at this address is a different one.
+SEC("fentry/security_sk_free") int BPF_PROG(on_socket_free, struct sock *sk)
+{
+    if (sk->__sk_common.skc_family != AF_UNIX)
+        return 0;
+    struct file_id id = { .ino = (__u64)sk, .dev = SOCKET_DEV };
+    bpf_map_delete_elem(&CHANNELS, &id);
     return 0;
 }
 
@@ -590,7 +680,7 @@ SEC("fentry/security_file_open") int BPF_PROG(on_file_open, struct file *file)
             w = bpf_map_lookup_elem(&WATCH_PATH, key);
         }
     }
-    __u64 now = bpf_ktime_get_ns(), taint = taint_of(pid);
+    __u64 now = bpf_ktime_get_ns(), taint = taint_now(pid);
     if (w) {
         struct reader r = { .group = w->group };
         exe_id(&r.exe);
@@ -610,21 +700,31 @@ SEC("fentry/security_file_open") int BPF_PROG(on_file_open, struct file *file)
     return 0;
 }
 
-// A marked process writing a regular file marks that file for ten minutes.
-SEC("fentry/security_file_permission") int BPF_PROG(on_file_write, struct file *file, int mask)
+// A marked process writing a regular file or a pipe marks it for ten minutes.
+SEC("fentry/security_file_permission") int BPF_PROG(on_file_use, struct file *file, int mask)
 {
-    if (!(mask & MAY_WRITE))
+    __u32 type = file->f_inode->i_mode & S_IFMT;
+    struct file_id id = {};
+    if (type == S_IFIFO && mask & MAY_READ) {
+        file_id(file, &id);
+        hear(&id);
         return 0;
-    __u64 taint = taint_of(tgid());
-    if (!taint || (BPF_CORE_READ(file, f_inode, i_mode) & S_IFMT) != S_IFREG)
+    }
+    if (!(mask & MAY_WRITE) || (type != S_IFREG && type != S_IFIFO))
+        return 0;
+    __u64 taint = taint_now(tgid());
+    if (!taint)
         return 0;
     // Files in /proc, /sys and cgroups are controls, not places to keep a copy.
     unsigned long fs = BPF_CORE_READ(file, f_inode, i_sb, s_magic);
     if (fs == PROC_MAGIC || fs == SYSFS_MAGIC || fs == CGROUP2_MAGIC)
         return 0;
-    struct file_id id = {};
-    struct copy c = { .taint = taint, .ns = bpf_ktime_get_ns() };
     file_id(file, &id);
+    if (type == S_IFIFO) {
+        tell(&id, taint);
+        return 0;
+    }
+    struct copy c = { .taint = taint, .ns = bpf_ktime_get_ns() };
     bpf_map_update_elem(&COPIES, &id, &c, BPF_ANY);
     return 0;
 }
@@ -634,7 +734,7 @@ SEC("tp_btf/sched_process_fork") int BPF_PROG(on_fork, struct task_struct *paren
     __u32 from = BPF_CORE_READ(parent, tgid), to = BPF_CORE_READ(child, tgid);
     if (from == to)
         return 0;
-    __u64 id = taint_of(from);
+    __u64 id = taint_now(from);
     if (id) {
         struct taint t = { .id = id };
         bpf_map_update_elem(&TAINTED, &to, &t, BPF_ANY);
@@ -668,6 +768,7 @@ SEC("tp_btf/sched_process_exit") int BPF_PROG(on_exit, struct task_struct *task)
     if (pid == group) {
         bpf_map_delete_elem(&TAINTED, &group);
         bpf_map_delete_elem(&PROCS, &group);
+        bpf_map_delete_elem(&HEARD, &group);
         bpf_map_delete_elem(&AGENTS, &group);
     }
     return 0;

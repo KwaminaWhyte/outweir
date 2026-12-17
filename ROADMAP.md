@@ -31,7 +31,8 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Show destination names, and keep rules by name up to date from real lookups
 - [x] Detect DNS tunnelling, and cut it off for programs that read a secret
 - [x] Warn when a program sends far more than usual
-- [ ] Follow secrets through pipes, local sockets and shared memory
+- [x] Follow secrets through pipes and local sockets within one session or service
+- [ ] Follow secrets through shared memory, and through loopback connections
 - [ ] Rules for containers
 - [ ] Attack tests pass on x86 and older kernels
 - [ ] Simulator, for building the app without a Linux machine
