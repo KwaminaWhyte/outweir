@@ -1,0 +1,26 @@
+[package]
+name = "sluice-agent"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sluice-model.workspace = true
+sluice-policy.workspace = true
+sluice-correlate.workspace = true
+sluice-store.workspace = true
+sluice-alert.workspace = true
+sluice-protocol.workspace = true
+sluice-sensor-linux.workspace = true
+anyhow.workspace = true
+rustix.workspace = true
+serde_json.workspace = true
+glob.workspace = true
+
+[[bin]]
+name = "sluiced"
+path = "src/main.rs"

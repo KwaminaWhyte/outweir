@@ -1,0 +1,304 @@
+//! Turns events into incidents. Every incident can say why it exists.
+use std::collections::{BTreeMap, HashMap};
+
+use sluice_model::{Event, Exposure, Incident, Kind, SecretFile, Severity};
+
+const MAX_OPEN: usize = 4096;
+const MAX_LIST: usize = 50;
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Key {
+    Theft(u64),
+    Blocked(String, String),
+}
+
+#[derive(Default)]
+struct Reads {
+    files: Vec<SecretFile>,
+    programs: Vec<String>,
+}
+
+#[derive(Default)]
+pub struct Engine {
+    reads: BTreeMap<u64, Reads>,
+    open: HashMap<Key, Incident>,
+    lost_urgent: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Change {
+    pub incident: Incident,
+    /// True for a new incident or one that got worse.
+    pub alert: bool,
+}
+
+fn add(list: &mut Vec<String>, item: String) {
+    if list.len() < MAX_LIST && !list.contains(&item) {
+        list.push(item);
+    }
+}
+
+fn advice(path: &str) -> &'static str {
+    let has = |s: &str| path.contains(s);
+    if has("/.aws/") {
+        "Deactivate the AWS access keys in this file, then create new ones."
+    } else if has("/.ssh/") {
+        "Remove this key from authorized_keys and Git hosts, then generate a new one."
+    } else if has("/.kube/") {
+        "Revoke this cluster credential and issue a new kubeconfig."
+    } else if has(".npmrc") {
+        "Revoke the npm token and check your packages for unexpected releases."
+    } else {
+        "Replace every credential in this file at the service that issued it."
+    }
+}
+
+impl Engine {
+    pub fn events_lost(&mut self) {
+        self.lost_urgent = true;
+    }
+
+    pub fn on_event(&mut self, e: &Event, now: u64, file: impl Fn(u32) -> Option<SecretFile>) -> Option<Change> {
+        if matches!(e.kind, Kind::SecretRead | Kind::CopyRead) {
+            return self.on_read(e, now, file);
+        }
+        if e.taint == 0 {
+            return if e.denied { self.on_plain_block(e, now) } else { None };
+        }
+        if let Some(r) = self.reads.get_mut(&e.taint) {
+            add(&mut r.programs, e.program.clone());
+        }
+        // A rule covers this destination, so it isn't treated as theft.
+        if e.approved {
+            return None;
+        }
+        let key = Key::Theft(e.taint);
+        let fresh = !self.open.contains_key(&key);
+        let i = self.theft(e, now);
+        let before = i.exposure;
+        add(&mut i.programs, e.program.clone());
+        if let Some(d) = e.dest {
+            add(&mut i.destinations, d.to_string());
+        }
+        if e.denied {
+            i.blocked += 1;
+            i.exposure = i.exposure.max(Some(Exposure::ReadSendBlocked));
+        } else {
+            if e.kind == Kind::Send {
+                i.bytes_sent += e.bytes;
+            }
+            let smallest = i.files.iter().map(|f| f.size).min().unwrap_or(1).max(1);
+            let level = if i.bytes_sent >= smallest {
+                Exposure::Likely
+            } else {
+                Exposure::Possible
+            };
+            i.exposure = i.exposure.max(Some(level));
+        }
+        i.title = match i.exposure {
+            Some(Exposure::Likely) => "A program read a secret and sent data to an unapproved destination",
+            Some(Exposure::Possible) => "A program read a secret and contacted an unapproved destination",
+            _ => "A program read a secret, and its attempt to send data was blocked",
+        }
+        .into();
+        Some(Change {
+            alert: fresh || i.exposure > before,
+            incident: i.clone(),
+        })
+    }
+
+    fn on_read(&mut self, e: &Event, now: u64, file: impl Fn(u32) -> Option<SecretFile>) -> Option<Change> {
+        while self.reads.len() >= MAX_OPEN && !self.reads.contains_key(&e.taint) {
+            self.reads.pop_first();
+        }
+        let r = self.reads.entry(e.taint).or_default();
+        add(&mut r.programs, e.program.clone());
+        let found = (e.kind == Kind::SecretRead).then(|| file(e.file)).flatten()?;
+        let decoy = found.decoy;
+        if r.files.len() < MAX_LIST && !r.files.iter().any(|f| f.path == found.path) {
+            r.files.push(found.clone());
+        }
+        if let Some(i) = self.open.get_mut(&Key::Theft(e.taint)) {
+            if !i.files.contains(&found) && i.files.len() < MAX_LIST {
+                i.advice.push(format!("{}: {}", found.path, advice(&found.path)));
+                i.files.push(found);
+                i.updated = now;
+                return Some(Change {
+                    incident: i.clone(),
+                    alert: false,
+                });
+            }
+            return None;
+        }
+        if !decoy {
+            return None;
+        }
+        let i = self.theft(e, now);
+        i.title = "A program read a decoy secret that nothing should use".into();
+        Some(Change {
+            incident: i.clone(),
+            alert: true,
+        })
+    }
+
+    fn theft(&mut self, e: &Event, now: u64) -> &mut Incident {
+        self.make_room();
+        let empty = Reads::default();
+        let reads = self.reads.get(&e.taint).unwrap_or(&empty);
+        let lost = self.lost_urgent;
+        let i = self.open.entry(Key::Theft(e.taint)).or_insert_with(|| Incident {
+            id: format!("{now:x}-{:04x}", e.taint & 0xffff),
+            started: now,
+            updated: now,
+            severity: Severity::Critical,
+            title: String::new(),
+            programs: reads.programs.clone(),
+            files: reads.files.clone(),
+            destinations: vec![],
+            bytes_sent: 0,
+            blocked: 0,
+            exposure: None,
+            advice: reads
+                .files
+                .iter()
+                .filter(|f| !f.decoy)
+                .map(|f| format!("{}: {}", f.path, advice(&f.path)))
+                .collect(),
+            incomplete: reads.files.is_empty(),
+        });
+        i.updated = now;
+        i.incomplete |= lost;
+        i
+    }
+
+    fn on_plain_block(&mut self, e: &Event, now: u64) -> Option<Change> {
+        let target = e.dest.map_or_else(|| "a raw network socket".to_string(), |d| d.to_string());
+        let key = Key::Blocked(e.program.clone(), target.clone());
+        let fresh = !self.open.contains_key(&key);
+        self.make_room();
+        let i = self.open.entry(key).or_insert_with(|| Incident {
+            id: format!("{now:x}-b{:04x}", e.pid & 0xffff),
+            started: now,
+            updated: now,
+            severity: Severity::Warning,
+            title: "A connection without a rule was blocked".into(),
+            programs: vec![e.program.clone()],
+            files: vec![],
+            destinations: vec![target],
+            bytes_sent: 0,
+            blocked: 0,
+            exposure: None,
+            advice: vec!["If this is expected, add a rule for it.".into()],
+            incomplete: false,
+        });
+        i.blocked += 1;
+        i.updated = now;
+        Some(Change {
+            incident: i.clone(),
+            alert: fresh,
+        })
+    }
+
+    fn make_room(&mut self) {
+        if self.open.len() < MAX_OPEN {
+            return;
+        }
+        // Warnings leave before thefts, so a flood of blocks can't push out a real incident.
+        let oldest = self
+            .open
+            .iter()
+            .min_by_key(|(_, i)| (i.severity, i.updated))
+            .map(|(k, _)| k.clone());
+        if let Some(k) = oldest {
+            self.open.remove(&k);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sluice_model::Dest;
+
+    fn event(kind: Kind, taint: u64, denied: bool, bytes: u64) -> Event {
+        let dest = matches!(kind, Kind::Connect).then(|| Dest {
+            ip: "203.0.113.4".parse().unwrap(),
+            port: 443,
+            proto: 6,
+        });
+        Event {
+            kind,
+            taint,
+            pid: 9,
+            ppid: 1,
+            uid: 0,
+            program: "/usr/bin/node x.js".into(),
+            dest,
+            bytes,
+            file: 1,
+            denied,
+            approved: false,
+        }
+    }
+
+    fn secret(decoy: bool) -> impl Fn(u32) -> Option<SecretFile> {
+        move |_| {
+            Some(SecretFile {
+                path: "/root/.aws/credentials".into(),
+                size: 100,
+                keys: vec![],
+                decoy,
+            })
+        }
+    }
+
+    #[test]
+    fn a_read_alone_is_not_an_incident() {
+        assert!(
+            Engine::default()
+                .on_event(&event(Kind::SecretRead, 5, false, 0), 1, secret(false))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn blocked_then_leaked_gets_worse_and_alerts_twice() {
+        let mut g = Engine::default();
+        g.on_event(&event(Kind::SecretRead, 5, false, 0), 1, secret(false));
+        let a = g.on_event(&event(Kind::Connect, 5, true, 0), 2, secret(false)).unwrap();
+        assert!(a.alert && a.incident.exposure == Some(Exposure::ReadSendBlocked));
+        assert!(a.incident.advice[0].contains("AWS"));
+        assert!(!g.on_event(&event(Kind::Connect, 5, true, 0), 3, secret(false)).unwrap().alert);
+        let b = g.on_event(&event(Kind::Send, 5, false, 500), 4, secret(false)).unwrap();
+        assert!(b.alert && b.incident.exposure == Some(Exposure::Likely) && b.incident.id == a.incident.id);
+    }
+
+    #[test]
+    fn too_few_bytes_is_only_possible() {
+        let mut g = Engine::default();
+        g.on_event(&event(Kind::SecretRead, 5, false, 0), 1, secret(false));
+        let c = g.on_event(&event(Kind::Send, 5, false, 20), 2, secret(false)).unwrap();
+        assert_eq!(c.incident.exposure, Some(Exposure::Possible));
+    }
+
+    #[test]
+    fn decoy_read_alerts_at_once() {
+        let c = Engine::default()
+            .on_event(&event(Kind::SecretRead, 5, false, 0), 1, secret(true))
+            .unwrap();
+        assert!(c.alert && c.incident.severity == Severity::Critical);
+    }
+
+    #[test]
+    fn a_flood_of_blocks_cannot_evict_a_theft() {
+        let mut g = Engine::default();
+        g.on_event(&event(Kind::SecretRead, 5, false, 0), 1, secret(false));
+        g.on_event(&event(Kind::Connect, 5, true, 0), 1, secret(false));
+        for n in 0..MAX_OPEN + 50 {
+            let mut e = event(Kind::Connect, 0, true, 0);
+            e.program = format!("/tmp/{n}");
+            g.on_event(&e, 2, secret(false));
+        }
+        assert!(g.open.len() <= MAX_OPEN && g.open.contains_key(&Key::Theft(5)));
+    }
+}

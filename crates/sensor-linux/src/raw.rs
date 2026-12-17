@@ -1,0 +1,169 @@
+//! Memory layouts shared with `bpf/sluice.bpf.c`. Keep the two in step.
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use aya::Pod;
+use sluice_model::{Dest, Event, FileId, Kind, is_interpreter};
+
+macro_rules! shared {
+    ($(#[$m:meta])* struct $name:ident { $($f:ident: $t:ty),* $(,)? }) => {
+        $(#[$m])*
+        #[repr(C)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        pub(crate) struct $name { $(pub $f: $t),* }
+        // SAFETY: repr(C) integers and byte arrays with no implicit padding.
+        unsafe impl Pod for $name {}
+    };
+}
+
+shared!(
+    struct RawFileId {
+        ino: u64,
+        dev: u64,
+    }
+);
+shared!(
+    struct RawWatch {
+        file: u32,
+        group: u32,
+    }
+);
+shared!(
+    struct RawReader {
+        exe: RawFileId,
+        group: u64,
+    }
+);
+shared!(
+    struct RawSettings {
+        mode: u32,
+        shapes: u32,
+    }
+);
+shared!(
+    struct RawDest {
+        addr: [u8; 16],
+        port: u16,
+        proto: u8,
+        pad: u8,
+    }
+);
+shared!(
+    struct RawEvent {
+        ns: u64,
+        taint: u64,
+        bytes: u64,
+        pid: u32,
+        uid: u32,
+        ppid: u32,
+        file: u32,
+        kind: u8,
+        denied: u8,
+        approved: u8,
+        pad: u8,
+        dest: RawDest,
+        comm: [u8; 16],
+        exe: [u8; 128],
+        args: [u8; 128],
+    }
+);
+
+impl From<FileId> for RawFileId {
+    fn from(f: FileId) -> Self {
+        Self { ino: f.ino, dev: f.dev }
+    }
+}
+
+pub(crate) fn fixed_path(path: &Path) -> Result<[u8; 256]> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let mut key = [0u8; 256];
+    key.get_mut(..bytes.len())
+        .filter(|_| bytes.len() < 256)
+        .context("watched paths must be under 256 bytes")?
+        .copy_from_slice(bytes);
+    Ok(key)
+}
+
+fn text(bytes: &[u8]) -> String {
+    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+    String::from_utf8_lossy(&bytes[..end]).chars().filter(|c| !c.is_control()).collect()
+}
+
+/// Command lines can hold passwords, so only an interpreter's script path is kept.
+fn program(exe: &str, args: &[u8]) -> String {
+    let script = args
+        .split(|b| *b == 0)
+        .nth(1)
+        .map(text)
+        .filter(|a| !a.is_empty() && !a.starts_with('-') && !a.contains("://"));
+    match script {
+        Some(s) if is_interpreter(exe) => format!("{exe} {s}"),
+        _ => exe.to_string(),
+    }
+}
+
+impl RawEvent {
+    pub(crate) fn read(bytes: &[u8]) -> Option<Event> {
+        if bytes.len() < size_of::<Self>() {
+            return None;
+        }
+        // SAFETY: length checked, and every bit pattern is a valid RawEvent.
+        let r = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast::<Self>()) };
+        let kind = match r.kind {
+            1 => Kind::SecretRead,
+            2 => Kind::CopyRead,
+            3 => Kind::Connect,
+            4 => Kind::Datagram,
+            5 => Kind::RawSocket,
+            6 => Kind::PacketSocket,
+            7 => Kind::Send,
+            8 => Kind::SendBlocked,
+            _ => return None,
+        };
+        let mut exe = text(&r.exe);
+        if !exe.starts_with('/') {
+            // Started before the agent, or run by relative path.
+            exe = std::fs::read_link(format!("/proc/{}/exe", r.pid)).map_or_else(|_| text(&r.comm), |p| p.to_string_lossy().into_owned());
+        }
+        let dest = (r.dest.port != 0 || r.dest.addr != [0; 16]).then(|| Dest {
+            ip: crate::canonical(r.dest.addr),
+            port: r.dest.port,
+            proto: r.dest.proto,
+        });
+        Some(Event {
+            kind,
+            taint: r.taint,
+            pid: r.pid,
+            ppid: r.ppid,
+            uid: r.uid,
+            program: program(&exe, &r.args),
+            dest,
+            bytes: r.bytes,
+            file: r.file,
+            denied: r.denied != 0,
+            approved: r.approved != 0,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_lines_never_leak_into_events() {
+        assert_eq!(program("/usr/bin/curl", b"curl\0-u\0me:hunter2\0"), "/usr/bin/curl");
+        assert_eq!(program("/usr/bin/mysql", b"mysql\0hunter2\0"), "/usr/bin/mysql");
+        assert_eq!(
+            program("/usr/bin/node", b"node\0postinstall.js\0--token=x\0"),
+            "/usr/bin/node postinstall.js"
+        );
+        assert_eq!(program("/usr/bin/python3", b"python3\0-c\0print(1)\0"), "/usr/bin/python3");
+    }
+
+    #[test]
+    fn short_or_unknown_events_are_ignored() {
+        assert!(RawEvent::read(&[0; 10]).is_none());
+        assert!(RawEvent::read(&[0xff; size_of::<RawEvent>()]).is_none());
+    }
+}

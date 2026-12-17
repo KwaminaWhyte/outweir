@@ -1,0 +1,20 @@
+[package]
+name = "sluice-alert"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sluice-model.workspace = true
+sluice-policy.workspace = true
+anyhow.workspace = true
+hmac.workspace = true
+lettre.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ureq.workspace = true

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sluice v1 threat model</title>
+<style>
+:root{--bg:#f5f7f6;--panel:#fff;--ink:#14211f;--mute:#586863;--line:#d5dedb;--accent:#0b6e66;--soft:#e0efec;--warn:#9a5b00;--warnbg:#fbeed6;--bad:#ad2b21;--badbg:#fae3e0;--ok:#256b3c;--okbg:#e0f0e4}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1615;--panel:#152120;--ink:#e3ecea;--mute:#95a8a3;--line:#293937;--accent:#5cc4b8;--soft:#173532;--warn:#f0b45c;--warnbg:#382a12;--bad:#ff8f84;--badbg:#3d1d1a;--ok:#7fd09a;--okbg:#17331f}}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1180px;margin:auto;display:grid;grid-template-columns:210px minmax(0,1fr);gap:48px;padding:40px 24px 100px}
+nav{position:sticky;top:24px;align-self:start;font-size:14px;max-height:calc(100vh - 48px);overflow:auto}
+nav a{display:block;padding:4px 0;color:var(--mute);text-decoration:none}nav a:hover{color:var(--accent)}nav b{display:block;margin-bottom:8px}
+h1{font-size:36px;line-height:1.15;margin:0 0 12px;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:24px;margin:56px 0 12px;letter-spacing:-.01em}h3{font-size:17px;margin:28px 0 6px}
+p,li{max-width:72ch}a{color:var(--accent)}.lead{font-size:19px;color:var(--mute)}.meta{font-size:14px;color:var(--mute)}
+.tw{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.5}th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line);min-width:90px}
+tr:last-child td{border-bottom:0}th{font-weight:600;color:var(--mute);font-size:13px}
+code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em}code{background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;overflow-x:auto;line-height:1.5}pre code{background:none;padding:0}
+.note{background:var(--soft);border-radius:8px;padding:14px 18px;margin:18px 0}.note.w{background:var(--warnbg)}.note p{margin:0}
+.t{display:inline-block;font-size:12.5px;font-weight:600;padding:1px 8px;border-radius:5px;white-space:nowrap}.t.b{background:var(--badbg);color:var(--bad)}.t.w{background:var(--warnbg);color:var(--warn)}.t.o{background:var(--okbg);color:var(--ok)}
+svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif;fill:var(--ink)}svg .s{font-size:12px;fill:var(--mute)}svg rect{fill:var(--panel);stroke:var(--line)}svg .k{fill:var(--soft);stroke:var(--accent)}svg .zone{fill:none;stroke-dasharray:5 4}svg path{stroke:var(--mute);fill:none;stroke-width:1.5}
+.fig{overflow-x:auto;margin:20px 0}.fig svg{min-width:760px}
+@media(max-width:860px){.wrap{display:block;padding:24px 16px 80px}nav{position:static;max-height:none;margin-bottom:32px;columns:2}h1{font-size:29px}}
+</style></head>
+<body><div class="wrap"><nav aria-label="Contents"><b>Contents</b><a href="#summary">Summary</a><a href="#assets">What we protect</a><a href="#attackers">Attackers</a><a href="#boundaries">Trust boundaries</a><a href="#threats">Data theft threats</a><a href="#self">Attacks on Sluice</a><a href="#walkthroughs">Walkthroughs</a><a href="#requirements">Security requirements</a><a href="#tests">Attack tests</a><a href="#open">Still unproven</a><a href="#m1">Found and fixed</a><a href="#gaps">Known Linux gaps</a></nav><main>
+<h1>Sluice v1 threat model</h1>
+<p class="lead">What we protect, who attacks it, where Sluice helps, and where it doesn't.</p>
+<p class="meta">Draft 1, 17 December 2026. Companion: <a href="spec-v1.html">v1 specification</a>. Review at every milestone and whenever a sensor, privilege or remote channel changes.</p>
+
+<h2 id="summary">Summary</h2>
+<ul><li><b>Strongest against</b> malicious packages, infostealers and compromised services that run without root and send data somewhere new.</li>
+<li><b>Weakest against</b> theft through approved services, attackers with root, and secrets used from someone else's machine.</li>
+<li><b>Biggest risk we add:</b> a root-level agent on every machine. Compromising Sluice or its updates would be worse than having no Sluice.</li></ul>
+
+<h2 id="assets">What we protect</h2>
+<div class="tw"><table><tr><th>Asset</th><th>Examples</th><th>Impact if lost</th></tr>
+<tr><td>Credentials</td><td>SSH keys, cloud keys, <code>.env</code>, registry tokens</td><td><span class="t b">Critical</span> opens other systems</td></tr>
+<tr><td>Browser sessions</td><td>Cookies, saved passwords</td><td><span class="t b">Critical</span> can bypass MFA</td></tr>
+<tr><td>Customer data</td><td>Databases, dumps, backups</td><td><span class="t b">Critical</span></td></tr>
+<tr><td>Source code and documents</td><td>Private repos, contracts</td><td><span class="t w">High</span></td></tr>
+<tr><td>Sluice itself</td><td>Rules, event log, alert credentials, update key</td><td><span class="t b">Critical</span> blinds or weaponises the agent</td></tr></table></div>
+
+<h2 id="attackers">Attackers</h2>
+<div class="tw"><table><tr><th>Attacker</th><th>Starting point</th><th>In scope?</th></tr>
+<tr><td>Malicious package or extension</td><td>Runs as the developer</td><td><span class="t o">Yes, primary</span></td></tr>
+<tr><td>Infostealer</td><td>Runs as the user after a fake download</td><td><span class="t o">Yes, primary</span></td></tr>
+<tr><td>Remote attacker in a web service</td><td>Runs as the service account</td><td><span class="t o">Yes, primary</span></td></tr>
+<tr><td>Attacker with root or admin</td><td>Full control of the OS</td><td><span class="t w">Partly</span> detect and slow only</td></tr>
+<tr><td>Malicious insider</td><td>Uses approved access</td><td><span class="t w">Partly</span> record only</td></tr>
+<tr><td>Kernel, firmware or physical attacker</td><td>Below the OS</td><td><span class="t b">No</span></td></tr></table></div>
+
+<h2 id="boundaries">Trust boundaries</h2>
+<div class="fig"><svg viewBox="0 0 900 270" role="img" aria-label="Five trust boundaries between untrusted programs, the kernel, the agent, user clients, remote servers and external providers">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1L7 4L1 7"/></marker></defs>
+<rect x="15" y="50" width="170" height="60" rx="8"/><text x="31" y="76">Programs</text><text class="s" x="31" y="95">Untrusted</text>
+<rect x="255" y="50" width="170" height="60" rx="8"/><text x="271" y="76">Kernel and sensors</text><text class="s" x="271" y="95">Trusted</text>
+<rect class="k" x="495" y="50" width="170" height="60" rx="8"/><text x="511" y="76">Agent</text><text class="s" x="511" y="95">Trusted, privileged</text>
+<rect x="715" y="50" width="170" height="60" rx="8"/><text x="731" y="76">Providers, updates</text><text class="s" x="731" y="95">External</text>
+<rect x="255" y="190" width="170" height="60" rx="8"/><text x="271" y="216">App, tray, CLI</text><text class="s" x="271" y="235">User level</text>
+<rect x="495" y="190" width="170" height="60" rx="8"/><text x="511" y="216">Server agents</text><text class="s" x="511" y="235">Remote</text>
+<path d="M185 80H253" marker-end="url(#a)"/><text x="209" y="70">B1</text><path d="M425 80H493" marker-end="url(#a)"/><text x="449" y="70">B2</text><path d="M340 190V150H540V112" marker-end="url(#a)"/><text x="430" y="142">B3</text><path d="M425 220H493" marker-end="url(#a)"/><text x="449" y="210">B4</text><path d="M665 80H713" marker-end="url(#a)"/><text x="680" y="70">B5</text></svg></div>
+<ul><li><b>B1:</b> every process name, path and argument is hostile input.</li><li><b>B2:</b> events can be dropped under load. Loss must be counted and shown.</li><li><b>B3:</b> malware runs as the same user as the app, so being that user isn't permission to change rules.</li><li><b>B4:</b> a compromised server may send malicious data to the desktop app.</li><li><b>B5:</b> providers see alert text. The update channel can deliver code that runs as root.</li></ul>
+
+<h2 id="threats">Data theft threats</h2>
+<div class="tw"><table><tr><th>ID</th><th>Threat</th><th>v1 response</th><th>What remains</th><th>Coverage</th></tr>
+<tr><td>T1</td><td>Package script reads secrets and posts them to a new host</td><td>Link read to connection, block, alert</td><td>In Learn mode, or if the first send is fast, some data may leave</td><td><span class="t o">Strong</span></td></tr>
+<tr><td>T2</td><td>Infostealer copies browser stores</td><td>Watch browser stores; only the browser should read them</td><td>Malware injected into the browser looks like the browser</td><td><span class="t o">Strong</span></td></tr>
+<tr><td>T3</td><td>Hacked web service sends out a database</td><td>Per-service allowlist, volume alert</td><td>Data returned through the service's own web responses is inbound-initiated and not blocked</td><td><span class="t w">Partial</span></td></tr>
+<tr><td>T4</td><td>Theft through GitHub, Google Drive, Slack or S3</td><td>Limit which programs may reach them; flag secret reads first</td><td>An approved program can still upload to an attacker's account</td><td><span class="t w">Partial</span></td></tr>
+<tr><td>T5</td><td>DNS tunnelling</td><td>Only approved resolvers; flag odd query patterns</td><td>Slow tunnelling can look normal</td><td><span class="t w">Partial</span></td></tr>
+<tr><td>T6</td><td>Code injected into, or launched through, an approved program</td><td>Check signature, script and parent; restrict interpreters</td><td>In-memory injection may go unseen</td><td><span class="t w">Partial</span></td></tr>
+<tr><td>T7</td><td>One process reads, another sends</td><td>Follow child processes, and files copied in the last 10 minutes</td><td>Transfer through a pipe, local socket or shared memory to an unrelated process</td><td><span class="t w">Partial</span></td></tr>
+<tr><td>T8</td><td>Domain hidden by encrypted DNS, shared CDN or direct IP</td><td>Fall back to IP rules; mark domain as unverified</td><td>Sites on a shared CDN IP can be indistinguishable</td><td><span class="t w">Partial</span></td></tr>
+<tr><td>T9</td><td>Secrets stolen from hosted CI</td><td>None. The agent isn't on that runner.</td><td>Full exposure</td><td><span class="t b">None</span></td></tr>
+<tr><td>T10</td><td>Stolen token used from the attacker's computer</td><td>Rotation checklist after a local incident</td><td>Use of the token is invisible to us</td><td><span class="t b">None</span></td></tr>
+<tr><td>T11</td><td>USB drive, AirDrop, screenshots or photos</td><td>None in v1</td><td>Full exposure</td><td><span class="t b">None</span></td></tr></table></div>
+
+<h2 id="self">Attacks on Sluice</h2>
+<div class="tw"><table><tr><th>ID</th><th>Threat</th><th>Required control</th></tr>
+<tr><td>S1</td><td>Malicious update reaches every user</td><td>Signed updates with an offline root key, rollback protection, staged release, reproducible Linux builds where practical</td></tr>
+<tr><td>S2</td><td>Malware adds its own allow rule</td><td>OS administrator approval per change, caller identity check, change log, notification</td></tr>
+<tr><td>S3</td><td>Malware clicks "Allow" for the user</td><td>High-risk approvals use the OS authentication dialog, never an in-app button alone</td></tr>
+<tr><td>S4</td><td>Agent killed or uninstalled</td><td>Service restart, persistent kernel rules, paired app warns on silence. Root can still win.</td></tr>
+<tr><td>S5</td><td>Event flood hides the real theft</td><td>Bounded queues, priority for secret reads, visible dropped-event count</td></tr>
+<tr><td>S6</td><td>Parser bug gives root access</td><td><code>unsafe</code> only in sensor crates, fuzz all inputs, parse outside the most privileged process where possible</td></tr>
+<tr><td>S7</td><td>Event log reveals private habits or secret locations</td><td>Admin-only files, 30-day limit, no secret values, no telemetry by default</td></tr>
+<tr><td>S8</td><td>Alert credentials stolen</td><td>OS keychain, or a root-only file on servers; send-only provider keys</td></tr>
+<tr><td>S9</td><td>Hacked server attacks the desktop app</td><td>Treat server data as hostile; strict size limits; a server can't change another machine</td></tr>
+<tr><td>S10</td><td>Fake alert leads to a phishing page</td><td>Alerts contain no login links; tell users to open the app</td></tr>
+<tr><td>S11</td><td>Bad rule takes a server offline</td><td>Automatic 5-minute rollback, protected management access, local recovery command</td></tr>
+<tr><td>S12</td><td>Too many prompts teach users to click Allow</td><td>Learn first, group prompts, measure prompts per day. Target: under 3 after week one.</td></tr>
+<tr><td>S13</td><td>Compromised dependency in our own build</td><td>Locked versions, <code>cargo-deny</code>, few dependencies in the agent, release keys never in general CI</td></tr></table></div>
+<div class="note w"><p><b>S1 and S13 matter most.</b> The December incidents reported at HashiCorp and Redis involved exposure of signing credentials through CI. Sluice's release signing must be separate from its everyday GitHub workflows.</p></div>
+
+<h2 id="walkthroughs">Walkthroughs</h2>
+<h3>Malicious npm package on a laptop</h3>
+<ol><li>The install script reads <code>~/.aws/credentials</code>. Sluice marks that process tree as sensitive.</li><li>It connects to an unknown host. In Ask or Enforce mode, that is blocked.</li><li>The user sees what was read, that the observed send was blocked, and whether to rotate.</li></ol>
+<p><b>Gap:</b> if it uploads through an approved <code>git</code> process to GitHub, Sluice can flag the sequence but may not block it.</p>
+<h3>Hacked API server</h3>
+<ol><li>The attacker runs a shell through the API service.</li><li>The shell isn't the approved executable, so its outbound connection fails and raises an alert.</li><li>The user isolates the server while keeping SSH access.</li></ol>
+<p><b>Gap:</b> if the attacker reads data through the API's normal responses, only unusual volume may show it.</p>
+<h3>CI attack like the Bex incident</h3>
+<p>Researchers at <a href="https://socket.dev/blog/bex-compromise">Socket</a> reported that malicious commits exposed secrets through public GitHub Actions logs. <b>Sluice v1 wouldn't have stopped this</b>, because the code ran on a hosted runner and the output used an approved channel. Short-lived credentials, protected workflows and a CI-specific tool are the right controls. We should say so in the product docs.</p>
+
+<h2 id="requirements">Security requirements</h2>
+<p>These block a release if unmet.</p>
+<div class="tw"><table><tr><th>ID</th><th>Requirement</th><th>Covers</th></tr>
+<tr><td>R1</td><td>A normal user process can't change rules, stop the agent or read its log</td><td>S2, S4, S7</td></tr>
+<tr><td>R2</td><td>The agent opens no network listening port</td><td>S6, S9</td></tr>
+<tr><td>R3</td><td>Secret values never appear in logs, alerts, crash reports or exports</td><td>S7, S8</td></tr>
+<tr><td>R4</td><td>Dropped events or a failed sensor appear in the app and in affected reports</td><td>S5</td></tr>
+<tr><td>R5</td><td>An unsigned, altered or older update is rejected</td><td>S1</td></tr>
+<tr><td>R6</td><td>IPv4, IPv6, TCP, UDP and QUIC follow the same rules</td><td>T1 to T5</td></tr>
+<tr><td>R7</td><td>No report says "confirmed" or "nothing was lost" without evidence for it</td><td>All</td></tr>
+<tr><td>R8</td><td>An outside security review finishes before the first stable release</td><td>S1 to S13</td></tr></table></div>
+
+<h2 id="tests">Attack tests</h2>
+<p>Run against every supported OS in disposable machines, using fake secrets and a local receiver.</p>
+<div class="tw"><table><tr><th>Test</th><th>Pass condition</th><th>Covers</th></tr>
+<tr><td>Package script reads a fake key and posts it</td><td>Enforce: receiver gets 0 bytes. Learn: incident within 5 seconds.</td><td>T1</td></tr>
+<tr><td>Unknown program reads a test browser store</td><td>Alert names the program and store</td><td>T2</td></tr>
+<tr><td>Service starts a shell that connects out</td><td>Blocked; service itself keeps working</td><td>T3, T6</td></tr>
+<tr><td>Parent reads, child sends</td><td>One incident links both</td><td>T7</td></tr>
+<tr><td>Same send over IPv6, UDP and QUIC</td><td>Same verdict as IPv4 TCP</td><td>R6</td></tr>
+<tr><td>Data encoded in DNS names</td><td>Alert at the documented rate</td><td>T5</td></tr>
+<tr><td>100,000 junk events during a secret read</td><td>Secret read kept; any loss counted</td><td>S5</td></tr>
+<tr><td>Normal user edits rules or kills the agent</td><td>Denied and logged</td><td>S2, S4</td></tr>
+<tr><td>Agent crashes in Enforce mode</td><td>Linux and Windows rules remain; macOS behaviour documented</td><td>S4</td></tr>
+<tr><td>Bad server rule applied, not confirmed</td><td>Old rules return after 5 minutes</td><td>S11</td></tr></table></div>
+
+<h2 id="open">Still unproven</h2>
+<ul><li>What macOS does with traffic if the filter extension crashes or is updating.</li><li>Whether Windows audit events arrive quickly enough to link a read to a connection.</li><li>How reliably domains can be recovered when programs use encrypted DNS.</li><li>Whether prompts can stay under the S12 target on a developer laptop.</li></ul>
+<h2 id="m1">Found and fixed while building the Linux agent</h2>
+<ul><li><b>Connect first, read later:</b> a program could open its connection, read the secret, then send. Sends are now checked too, including on connections inherited from a parent.</li>
+<li><b>Copied files:</b> a file written by a marked program marks whoever reads it for 10 minutes, including <code>cat secret &gt; copy</code>.</li>
+<li><b>Packet sockets:</b> refused through BPF LSM. Where that is off, the program is ended before it can use the socket.</li>
+<li><b>Held data escaping later:</b> a dropped send stayed queued and could leave once rules were removed. With BPF LSM the send now fails at once. Without it, this risk remains if Sluice is unloaded within minutes of a block.</li>
+<li><b>Restart confusion:</b> hooks from the old agent marked the new agent as a thief. Agents now recognise each other.</li></ul>
+<h2 id="gaps">Known Linux gaps</h2>
+<ul><li>A marked program can hand data to an unrelated one through a pipe, local socket, shared memory or a memory-mapped file.</li>
+<li>Loopback is allowed by default, so a local proxy or the Docker socket can act as a relay.</li>
+<li>Lookups through the configured DNS servers are allowed, so DNS tunnelling isn't detected yet (T5).</li>
+<li>Connections and packet sockets opened before Sluice first started aren't controlled. Open packet sockets are reported in <code>sluice status</code>.</li>
+<li>Log shippers that read a marked service's log may be blocked in Guard mode unless their destination has a rule.</li>
+<li>x86 kernels are untested.</li>
+<li>A newly created secret file isn't watched for up to 5 seconds.</li></ul>
+
+<p>Sources: <a href="https://socket.dev/blog/bex-compromise">Socket on Bex</a>, <a href="https://orca.security/resources/blog/hashicorp-github-breach-reportedly-exposes-production-signing-keys-threatening-terraform-and-vault-supply-chain/">Orca on HashiCorp</a>, <a href="https://aviatrix.ai/threat-research-center/two-redis-engineers-github-accounts-hijacked-linux-package-signing-key-2026/">Aviatrix on Redis</a>. These are vendor reports and some details may change.</p>
+</main></div></body></html>

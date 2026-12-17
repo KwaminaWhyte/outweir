@@ -1,0 +1,494 @@
+// SPDX-License-Identifier: GPL-2.0
+// Marks processes that read watched files and decides on outbound traffic.
+// All decisions happen here, so they hold even if the agent is slow or dead.
+#include <linux/bpf.h>
+#include <linux/types.h>
+#include <bpf/bpf_core_read.h>
+#include <bpf/bpf_endian.h>
+#include <bpf/bpf_helpers.h>
+#include <bpf/bpf_tracing.h>
+
+#define AF_INET 2
+#define AF_INET6 10
+#define AF_PACKET 17
+#define AF_XDP 44
+#define SOCK_RAW 3
+#define EPERM 1
+#define SIGKILL 9
+#define MAY_WRITE 2
+#define S_IFMT 0170000
+#define S_IFREG 0100000
+#define PATH_LEN 256
+#define TEXT_LEN 128
+#define SECOND 1000000000ULL
+#define COPY_WINDOW (600 * SECOND)
+#define EVENTS_PER_SECOND 200
+#define PROC_MAGIC 0x9fa0
+#define SYSFS_MAGIC 0x62656572
+#define CGROUP2_MAGIC 0x63677270
+
+enum mode { LEARN = 0, GUARD = 1, ENFORCE = 2, ISOLATE = 3 };
+enum kind { SECRET_READ = 1, COPY_READ, CONNECT, DATAGRAM, RAW_SOCKET, PACKET_SOCKET, SEND, SEND_BLOCKED };
+
+// Only the kernel fields used here. CO-RE fixes the offsets at load time.
+#define CORE __attribute__((preserve_access_index))
+struct path {} CORE;
+struct super_block { __u32 s_dev; unsigned long s_magic; } CORE;
+struct inode { __u16 i_mode; unsigned long i_ino; struct super_block *i_sb; } CORE;
+struct file { struct path f_path; struct inode *f_inode; } CORE;
+struct mm_struct { struct file *exe_file; unsigned long arg_start; unsigned long arg_end; } CORE;
+struct task_struct { int pid; int tgid; struct mm_struct *mm; struct task_struct *real_parent; } CORE;
+struct linux_binprm { const char *filename; } CORE;
+struct sock {} CORE;
+struct socket { struct sock *sk; } CORE;
+
+struct file_id { __u64 ino; __u64 dev; };
+struct taint { __u64 id; };
+struct copy { __u64 taint; __u64 ns; };
+struct watch { __u32 file; __u32 group; };
+struct reader { struct file_id exe; __u64 group; };
+struct outbound { __u64 bytes; __u64 reported; __u32 approved; __u32 told; };
+struct proc_info { char exe[TEXT_LEN]; char args[TEXT_LEN]; };
+struct settings { __u32 mode; __u32 shapes; };
+struct budget_key { __u32 pid; __u32 kind; };
+struct budget { __u64 since; __u64 used; };
+struct dest { __u8 addr[16]; __u16 port; __u8 proto; __u8 pad; };
+struct recent { struct dest dest; __u32 pid; __u32 what; };
+struct rule_key {
+    __u32 prefix;
+    __u32 exe_dev;
+    __u64 exe_ino;
+    __u64 unit;
+    __u16 port;
+    __u8 proto;
+    __u8 pad;
+    __u8 addr[16];
+    __u32 tail;
+} __attribute__((packed));
+struct event {
+    __u64 ns, taint, bytes;
+    __u32 pid, uid, ppid, file;
+    __u8 kind, denied, approved, pad;
+    struct dest dest;
+    char comm[16];
+    struct proc_info proc;
+};
+
+#define MAP(name, kind, entries, k, v) \
+    struct { __uint(type, kind); __uint(max_entries, entries); __type(key, k); __type(value, v); } name SEC(".maps")
+// Pinned maps keep their contents across agent restarts.
+#define KEPT(name, kind, entries, k, v) \
+    struct { __uint(type, kind); __uint(max_entries, entries); __type(key, k); __type(value, v); __uint(pinning, LIBBPF_PIN_BY_NAME); } name SEC(".maps")
+
+MAP(SETTINGS, BPF_MAP_TYPE_ARRAY, 1, __u32, struct settings);
+MAP(UNITS, BPF_MAP_TYPE_HASH, 1024, __u64, __u8);
+MAP(WATCH_PATH, BPF_MAP_TYPE_HASH, 8192, char[PATH_LEN], struct watch);
+MAP(WATCH_FILE, BPF_MAP_TYPE_HASH, 8192, struct file_id, struct watch);
+MAP(READERS, BPF_MAP_TYPE_HASH, 4096, struct reader, __u8);
+MAP(PACKET_OK, BPF_MAP_TYPE_HASH, 256, struct file_id, __u8);
+MAP(MANAGE, BPF_MAP_TYPE_HASH, 64, __u16, __u8);
+MAP(PROBE, BPF_MAP_TYPE_HASH, 64, __u32, struct file_id);
+MAP(PROCS, BPF_MAP_TYPE_LRU_HASH, 32768, __u32, struct proc_info);
+MAP(RECENT, BPF_MAP_TYPE_LRU_HASH, 16384, struct recent, __u64);
+MAP(LOST, BPF_MAP_TYPE_ARRAY, 3, __u32, __u64);
+MAP(BUDGET, BPF_MAP_TYPE_LRU_HASH, 8192, struct budget_key, struct budget);
+MAP(SCRATCH, BPF_MAP_TYPE_PERCPU_ARRAY, 2, __u32, char[PATH_LEN]);
+MAP(PROC_SCRATCH, BPF_MAP_TYPE_PERCPU_ARRAY, 1, __u32, struct proc_info);
+// Kept so that hooks left by an old agent recognise the new one during a restart.
+KEPT(AGENTS, BPF_MAP_TYPE_HASH, 16, __u32, __u8);
+KEPT(TAINTED, BPF_MAP_TYPE_LRU_HASH, 65536, __u32, struct taint);
+KEPT(COPIES, BPF_MAP_TYPE_LRU_HASH, 16384, struct file_id, struct copy);
+KEPT(OUTBOUND, BPF_MAP_TYPE_LRU_HASH, 65536, __u64, struct outbound);
+KEPT(BLOCKED, BPF_MAP_TYPE_LRU_HASH, 16384, __u64, __u8);
+struct {
+    __uint(type, BPF_MAP_TYPE_LPM_TRIE);
+    __uint(max_entries, 16384);
+    __uint(map_flags, BPF_F_NO_PREALLOC);
+    __type(key, struct rule_key);
+    __type(value, __u8);
+} RULES SEC(".maps");
+struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 20); } URGENT SEC(".maps");
+struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 22); } ROUTINE SEC(".maps");
+
+static __always_inline struct settings *settings(void)
+{
+    __u32 zero = 0;
+    return bpf_map_lookup_elem(&SETTINGS, &zero);
+}
+
+static __always_inline __u32 tgid(void) { return bpf_get_current_pid_tgid() >> 32; }
+
+static __always_inline int is_agent(__u32 pid) { return bpf_map_lookup_elem(&AGENTS, &pid) != 0; }
+
+static __always_inline void count_lost(__u32 which)
+{
+    __u64 *lost = bpf_map_lookup_elem(&LOST, &which);
+    if (lost)
+        __sync_fetch_and_add(lost, 1);
+}
+
+// Stops one process from filling the queue and hiding another's theft.
+static __always_inline int over_budget(__u32 pid, __u32 kind, __u64 now)
+{
+    struct budget_key k = { .pid = pid, .kind = kind };
+    struct budget *b = bpf_map_lookup_elem(&BUDGET, &k);
+    if (!b || now - b->since > SECOND) {
+        struct budget fresh = { .since = now, .used = 1 };
+        bpf_map_update_elem(&BUDGET, &k, &fresh, BPF_ANY);
+        return 0;
+    }
+    return __sync_fetch_and_add(&b->used, 1) >= EVENTS_PER_SECOND;
+}
+
+static __always_inline void exe_id(struct file_id *id)
+{
+    struct task_struct *task = (void *)bpf_get_current_task();
+    struct inode *inode = BPF_CORE_READ(task, mm, exe_file, f_inode);
+    id->ino = BPF_CORE_READ(inode, i_ino);
+    id->dev = BPF_CORE_READ(inode, i_sb, s_dev);
+}
+
+static __always_inline void emit(__u8 kind, __u8 denied, __u8 approved, __u64 taint, __u32 file, __u64 bytes, const struct dest *d)
+{
+    __u64 now = bpf_ktime_get_ns();
+    __u32 pid = tgid(), urgent = taint != 0 || kind == PACKET_SOCKET;
+    // One event per second for the same process, destination and outcome.
+    if (d) {
+        struct recent r = { .dest = *d, .pid = pid, .what = kind | denied << 8 };
+        __u64 *last = kind == SEND ? 0 : bpf_map_lookup_elem(&RECENT, &r);
+        if (last && now - *last < SECOND)
+            return;
+        bpf_map_update_elem(&RECENT, &r, &now, BPF_ANY);
+    }
+    if (over_budget(pid, kind, now)) {
+        count_lost(2);
+        return;
+    }
+    struct event *e;
+    if (urgent)
+        e = bpf_ringbuf_reserve(&URGENT, sizeof(*e), 0);
+    else
+        e = bpf_ringbuf_reserve(&ROUTINE, sizeof(*e), 0);
+    if (!e) {
+        count_lost(urgent);
+        return;
+    }
+    __builtin_memset(e, 0, sizeof(*e));
+    struct task_struct *task = (void *)bpf_get_current_task();
+    e->ns = now;
+    e->taint = taint;
+    e->bytes = bytes;
+    e->pid = pid;
+    e->uid = (__u32)bpf_get_current_uid_gid();
+    e->ppid = BPF_CORE_READ(task, real_parent, tgid);
+    e->file = file;
+    e->kind = kind;
+    e->denied = denied;
+    e->approved = approved;
+    if (d)
+        e->dest = *d;
+    bpf_get_current_comm(e->comm, sizeof(e->comm));
+    struct proc_info *p = bpf_map_lookup_elem(&PROCS, &pid);
+    if (p)
+        e->proc = *p;
+    bpf_ringbuf_submit(e, 0);
+}
+
+static __always_inline __u64 taint_of(__u32 pid)
+{
+    struct taint *t = bpf_map_lookup_elem(&TAINTED, &pid);
+    return t ? t->id : 0;
+}
+
+// Tries only the rule shapes in use: exe, unit, port and protocol may each be "any".
+static __always_inline int approved(struct settings *s, const struct dest *d)
+{
+    struct file_id exe = {};
+    __u64 unit = 0;
+    if (s->shapes & 0xaaaa)
+        exe_id(&exe);
+    if (s->shapes & 0xcccc) {
+        for (int level = 1; level < 6; level++) {
+            __u64 id = bpf_get_current_ancestor_cgroup_id(level);
+            if (id && bpf_map_lookup_elem(&UNITS, &id))
+                unit = id;
+        }
+    }
+    for (__u32 i = 0; i < 16; i++) {
+        if (!(s->shapes & (1U << i)) || ((i & 2) && !unit))
+            continue;
+        struct rule_key k = { .prefix = 24 * 8 + 128 };
+        if (i & 1) {
+            k.exe_dev = exe.dev;
+            k.exe_ino = exe.ino;
+        }
+        if (i & 2)
+            k.unit = unit;
+        if (i & 4)
+            k.port = d->port;
+        if (i & 8)
+            k.proto = d->proto;
+        __builtin_memcpy(k.addr, d->addr, 16);
+        if (bpf_map_lookup_elem(&RULES, &k))
+            return 1;
+    }
+    return 0;
+}
+
+// Returns 1 to allow, 0 to deny with EPERM.
+static __always_inline int decide(struct bpf_sock_addr *ctx, struct dest *d, __u8 kind)
+{
+    struct settings *s = settings();
+    if (!s)
+        return 1;
+    d->port = bpf_ntohs((__u16)ctx->user_port);
+    d->proto = ctx->protocol;
+    __u32 pid = tgid();
+    __u64 taint = taint_of(pid), cookie = bpf_get_socket_cookie(ctx);
+    struct outbound o = { .approved = is_agent(pid) || approved(s, d) };
+    int deny = !o.approved && (s->mode >= ENFORCE || (s->mode == GUARD && taint));
+    if (!deny)
+        bpf_map_update_elem(&OUTBOUND, &cookie, &o, BPF_ANY);
+    if (!o.approved || taint)
+        emit(kind, deny, o.approved, taint, 0, 0, d);
+    return !deny;
+}
+
+static __always_inline int v4(struct bpf_sock_addr *ctx, __u8 kind)
+{
+    struct dest d = {};
+    __u32 ip = ctx->user_ip4;
+    d.addr[10] = d.addr[11] = 0xff;
+    __builtin_memcpy(&d.addr[12], &ip, 4);
+    return decide(ctx, &d, kind);
+}
+
+static __always_inline int v6(struct bpf_sock_addr *ctx, __u8 kind)
+{
+    struct dest d = {};
+    __u32 ip[4] = { ctx->user_ip6[0], ctx->user_ip6[1], ctx->user_ip6[2], ctx->user_ip6[3] };
+    __builtin_memcpy(d.addr, ip, 16);
+    return decide(ctx, &d, kind);
+}
+
+SEC("cgroup/connect4") int on_connect4(struct bpf_sock_addr *ctx) { return v4(ctx, CONNECT); }
+SEC("cgroup/connect6") int on_connect6(struct bpf_sock_addr *ctx) { return v6(ctx, CONNECT); }
+SEC("cgroup/sendmsg4") int on_sendmsg4(struct bpf_sock_addr *ctx) { return v4(ctx, DATAGRAM); }
+SEC("cgroup/sendmsg6") int on_sendmsg6(struct bpf_sock_addr *ctx) { return v6(ctx, DATAGRAM); }
+
+// Raw and packet sockets can build traffic that never reaches the hooks above.
+static __always_inline int refuse_socket(__u8 kind)
+{
+    struct settings *s = settings();
+    if (!s || s->mode == LEARN)
+        return 0;
+    __u64 taint = taint_of(tgid());
+    if (!taint) {
+        struct file_id exe = {};
+        if (s->mode == GUARD)
+            return 0;
+        exe_id(&exe);
+        if (bpf_map_lookup_elem(&PACKET_OK, &exe))
+            return 0;
+    }
+    emit(kind, 1, 0, taint, 0, 0, 0);
+    return 1;
+}
+
+SEC("cgroup/sock_create") int on_sock_create(struct bpf_sock *sk)
+{
+    return sk->type != SOCK_RAW || !refuse_socket(RAW_SOCKET);
+}
+
+SEC("lsm/socket_create") int BPF_PROG(on_packet_lsm, int family, int type, int protocol, int kern, int ret)
+{
+    if (ret || kern || (family != AF_PACKET && family != AF_XDP))
+        return ret;
+    return refuse_socket(PACKET_SOCKET) ? -EPERM : 0;
+}
+
+// Without BPF LSM the call can't be refused, so end the process before it gets the socket.
+SEC("fentry/security_socket_create") int BPF_PROG(on_packet_kill, int family, int type, int protocol, int kern)
+{
+    if (!kern && (family == AF_PACKET || family == AF_XDP) && refuse_socket(PACKET_SOCKET))
+        bpf_send_signal(SIGKILL);
+    return 0;
+}
+
+// Covers a connection opened before the secret was read, or inherited from a parent.
+// Returns 1 when this send must not happen.
+static __always_inline int refuse_send(struct socket *sock, int size)
+{
+    __u64 taint = taint_of(tgid());
+    struct settings *s = settings();
+    if (!taint || !s || size <= 0)
+        return 0;
+    __u64 cookie = bpf_get_socket_cookie(sock->sk);
+    struct outbound *o = bpf_map_lookup_elem(&OUTBOUND, &cookie);
+    if (!o)
+        return 0;
+    if (!o->approved && s->mode != LEARN) {
+        if (!o->told) {
+            o->told = 1;
+            emit(SEND_BLOCKED, 1, 0, taint, 0, size, 0);
+        }
+        return 1;
+    }
+    // Report at 1 byte, then each time the total doubles.
+    __u64 before = o->bytes, after = before + size;
+    o->bytes = after;
+    if (!before || (before ^ after) > before) {
+        emit(SEND, 0, o->approved, taint, 0, after - o->reported, 0);
+        o->reported = after;
+    }
+    return 0;
+}
+
+SEC("lsm/socket_sendmsg") int BPF_PROG(on_send_lsm, struct socket *sock, void *msg, int size, int ret)
+{
+    if (ret)
+        return ret;
+    return refuse_send(sock, size) ? -EPERM : 0;
+}
+
+// Without BPF LSM the data is queued but every packet is dropped. It stays queued
+// until the connection times out, so the block must not be lifted before then.
+SEC("fentry/security_socket_sendmsg") int BPF_PROG(on_send_drop, struct socket *sock, void *msg, int size)
+{
+    if (refuse_send(sock, size)) {
+        __u64 cookie = bpf_get_socket_cookie(sock->sk);
+        __u8 one = 1;
+        bpf_map_update_elem(&BLOCKED, &cookie, &one, BPF_ANY);
+    }
+    return 0;
+}
+
+SEC("cgroup_skb/egress") int on_egress(struct __sk_buff *skb)
+{
+    __u64 cookie = bpf_get_socket_cookie(skb);
+    if (bpf_map_lookup_elem(&BLOCKED, &cookie))
+        return 0;
+    struct settings *s = settings();
+    if (!s || s->mode != ISOLATE || skb->ifindex == 1)
+        return 1;
+    struct outbound *o = bpf_map_lookup_elem(&OUTBOUND, &cookie);
+    if (o && o->approved)
+        return 1;
+    __u16 port = skb->local_port;
+    return !o && bpf_map_lookup_elem(&MANAGE, &port) != 0;
+}
+
+static __always_inline void file_id(struct file *file, struct file_id *id)
+{
+    id->ino = BPF_CORE_READ(file, f_inode, i_ino);
+    id->dev = BPF_CORE_READ(file, f_inode, i_sb, s_dev);
+}
+
+SEC("fentry/security_file_open") int BPF_PROG(on_file_open, struct file *file)
+{
+    __u32 zero = 0, one = 1, pid = tgid();
+    struct file_id id = {};
+    file_id(file, &id);
+    if (is_agent(pid)) {
+        // The agent asks "what does the kernel call this file?" by opening it.
+        __u32 tid = (__u32)bpf_get_current_pid_tgid();
+        bpf_map_update_elem(&PROBE, &tid, &id, BPF_NOEXIST);
+        return 0;
+    }
+    struct watch *w = bpf_map_lookup_elem(&WATCH_FILE, &id);
+    if (!w) {
+        char *buf = bpf_map_lookup_elem(&SCRATCH, &zero);
+        char *key = bpf_map_lookup_elem(&SCRATCH, &one);
+        if (!buf || !key)
+            return 0;
+        if (bpf_d_path(&file->f_path, buf, PATH_LEN) > 0) {
+            // bpf_d_path leaves junk after the terminator.
+            __builtin_memset(key, 0, PATH_LEN);
+            bpf_probe_read_kernel_str(key, PATH_LEN, buf);
+            w = bpf_map_lookup_elem(&WATCH_PATH, key);
+        }
+    }
+    __u64 now = bpf_ktime_get_ns(), taint = taint_of(pid);
+    if (w) {
+        struct reader r = { .group = w->group };
+        exe_id(&r.exe);
+        if (bpf_map_lookup_elem(&READERS, &r))
+            return 0;
+        struct taint t = { .id = taint ? taint : now };
+        bpf_map_update_elem(&TAINTED, &pid, &t, BPF_ANY);
+        emit(SECRET_READ, 0, 0, t.id, w->file, 0, 0);
+        return 0;
+    }
+    struct copy *c = taint ? 0 : bpf_map_lookup_elem(&COPIES, &id);
+    if (c && now - c->ns < COPY_WINDOW) {
+        struct taint t = { .id = c->taint };
+        bpf_map_update_elem(&TAINTED, &pid, &t, BPF_ANY);
+        emit(COPY_READ, 0, 0, t.id, 0, 0, 0);
+    }
+    return 0;
+}
+
+// A marked process writing a regular file marks that file for ten minutes.
+SEC("fentry/security_file_permission") int BPF_PROG(on_file_write, struct file *file, int mask)
+{
+    if (!(mask & MAY_WRITE))
+        return 0;
+    __u64 taint = taint_of(tgid());
+    if (!taint || (BPF_CORE_READ(file, f_inode, i_mode) & S_IFMT) != S_IFREG)
+        return 0;
+    // Files in /proc, /sys and cgroups are controls, not places to keep a copy.
+    unsigned long fs = BPF_CORE_READ(file, f_inode, i_sb, s_magic);
+    if (fs == PROC_MAGIC || fs == SYSFS_MAGIC || fs == CGROUP2_MAGIC)
+        return 0;
+    struct file_id id = {};
+    struct copy c = { .taint = taint, .ns = bpf_ktime_get_ns() };
+    file_id(file, &id);
+    bpf_map_update_elem(&COPIES, &id, &c, BPF_ANY);
+    return 0;
+}
+
+SEC("tp_btf/sched_process_fork") int BPF_PROG(on_fork, struct task_struct *parent, struct task_struct *child)
+{
+    __u32 from = BPF_CORE_READ(parent, tgid), to = BPF_CORE_READ(child, tgid);
+    if (from == to)
+        return 0;
+    __u64 id = taint_of(from);
+    if (id) {
+        struct taint t = { .id = id };
+        bpf_map_update_elem(&TAINTED, &to, &t, BPF_ANY);
+    }
+    struct proc_info *p = bpf_map_lookup_elem(&PROCS, &from);
+    if (p)
+        bpf_map_update_elem(&PROCS, &to, p, BPF_ANY);
+    return 0;
+}
+
+SEC("tp_btf/sched_process_exec") int BPF_PROG(on_exec, struct task_struct *task, int old_pid, struct linux_binprm *bprm)
+{
+    __u32 zero = 0, pid = tgid();
+    struct proc_info *p = bpf_map_lookup_elem(&PROC_SCRATCH, &zero);
+    if (!p)
+        return 0;
+    __builtin_memset(p, 0, sizeof(*p));
+    bpf_probe_read_kernel_str(p->exe, TEXT_LEN, BPF_CORE_READ(bprm, filename));
+    unsigned long start = BPF_CORE_READ(task, mm, arg_start), end = BPF_CORE_READ(task, mm, arg_end);
+    unsigned long len = end - start;
+    if (len > TEXT_LEN - 1)
+        len = TEXT_LEN - 1;
+    bpf_probe_read_user(p->args, len & (TEXT_LEN - 1), (void *)start);
+    bpf_map_update_elem(&PROCS, &pid, p, BPF_ANY);
+    return 0;
+}
+
+SEC("tp_btf/sched_process_exit") int BPF_PROG(on_exit, struct task_struct *task)
+{
+    __u32 pid = BPF_CORE_READ(task, pid), group = BPF_CORE_READ(task, tgid);
+    if (pid == group) {
+        bpf_map_delete_elem(&TAINTED, &group);
+        bpf_map_delete_elem(&PROCS, &group);
+        bpf_map_delete_elem(&AGENTS, &group);
+    }
+    return 0;
+}
+
+char LICENSE[] SEC("license") = "GPL";

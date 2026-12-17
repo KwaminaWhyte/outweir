@@ -1,0 +1,16 @@
+[Unit]
+Description=Sluice outbound traffic guard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/sbin/sluiced run
+Restart=always
+RestartSec=2
+StateDirectory=sluice
+StateDirectoryMode=0700
+RuntimeDirectory=sluice
+RuntimeDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

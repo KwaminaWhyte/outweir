@@ -1,0 +1,364 @@
+//! Loads the kernel program, pushes rules into it and decodes its events.
+#![cfg(target_os = "linux")]
+mod raw;
+
+use std::{
+    collections::HashMap as StdMap,
+    fs::{self, File},
+    hash::Hash,
+    net::{IpAddr, Ipv6Addr},
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result, bail};
+use aya::{
+    Btf, Ebpf, EbpfLoader, Pod,
+    maps::{
+        Array, HashMap, MapData, RingBuf,
+        lpm_trie::{Key, LpmTrie},
+    },
+    programs::{BtfTracePoint, CgroupAttachMode, CgroupSkb, CgroupSkbAttachType, CgroupSock, CgroupSockAddr, FEntry, Lsm, links::FdLink},
+};
+use raw::{RawEvent, RawFileId, RawReader, RawSettings, RawWatch, fixed_path};
+use sluice_model::{Event, FileId, Mode};
+
+/// One allow rule after names have been turned into kernel identities.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct KernelRule {
+    pub exe: Option<FileId>,
+    pub unit: Option<u64>,
+    pub port: Option<u16>,
+    pub proto: Option<u8>,
+    pub net: IpAddr,
+    pub prefix: u8,
+}
+
+impl KernelRule {
+    fn shape(&self) -> u32 {
+        1 << (u32::from(self.exe.is_some())
+            | u32::from(self.unit.is_some()) << 1
+            | u32::from(self.port.is_some()) << 2
+            | u32::from(self.proto.is_some()) << 3)
+    }
+
+    fn key(&self) -> Key<[u8; 44]> {
+        let (addr, prefix) = match self.net {
+            IpAddr::V4(v) => (v.to_ipv6_mapped(), 96 + u32::from(self.prefix)),
+            IpAddr::V6(v) => (v, u32::from(self.prefix)),
+        };
+        let exe = self.exe.unwrap_or(FileId { ino: 0, dev: 0 });
+        let mut b = [0u8; 44];
+        b[0..4].copy_from_slice(&(exe.dev as u32).to_ne_bytes());
+        b[4..12].copy_from_slice(&exe.ino.to_ne_bytes());
+        b[12..20].copy_from_slice(&self.unit.unwrap_or(0).to_ne_bytes());
+        b[20..22].copy_from_slice(&self.port.unwrap_or(0).to_ne_bytes());
+        b[22] = self.proto.unwrap_or(0);
+        b[24..40].copy_from_slice(&addr.octets());
+        Key::new(24 * 8 + prefix, b)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WatchedFile {
+    pub path: PathBuf,
+    pub id: Option<FileId>,
+    pub file: u32,
+    pub group: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KernelConfig {
+    pub rules: Vec<KernelRule>,
+    pub watched: Vec<WatchedFile>,
+    pub readers: Vec<(FileId, u32)>,
+    pub packet_ok: Vec<FileId>,
+    pub manage_ports: Vec<u16>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lost {
+    pub routine: u64,
+    pub urgent: u64,
+    /// Skipped because one process produced too many.
+    pub limited: u64,
+}
+
+pub struct Sensor {
+    bpf: Ebpf,
+    urgent: RingBuf<MapData>,
+    routine: RingBuf<MapData>,
+    settings: RawSettings,
+    links: PathBuf,
+    /// False when packet sockets can only be stopped by ending the process.
+    pub lsm: bool,
+}
+
+fn sync<K: Pod + Eq + Hash, V: Pod>(bpf: &mut Ebpf, name: &str, want: &StdMap<K, V>) -> Result<()> {
+    let mut map: HashMap<_, K, V> = HashMap::try_from(bpf.map_mut(name).context("missing map")?)?;
+    for (k, v) in want {
+        map.insert(k, v, 0).with_context(|| format!("{name} is full"))?;
+    }
+    let stale: Vec<K> = map.keys().filter_map(Result::ok).filter(|k| !want.contains_key(k)).collect();
+    for k in stale {
+        map.remove(&k)?;
+    }
+    Ok(())
+}
+
+fn pin(link: FdLink, dir: &Path, name: &str) -> Result<()> {
+    link.pin(dir.join(name)).with_context(|| format!("could not pin {name}"))?;
+    Ok(())
+}
+
+impl Sensor {
+    /// `pins` must be on a BPF filesystem. Anything pinned there keeps working if the agent dies.
+    pub fn load(pins: &Path, mode: Mode, use_lsm: bool) -> Result<Self> {
+        let maps = pins.join("maps");
+        let links = pins.join(format!("links-{}", std::process::id()));
+        fs::create_dir_all(&maps).context("is the BPF filesystem mounted at /sys/fs/bpf?")?;
+        fs::create_dir_all(&links)?;
+        let mut bpf = EbpfLoader::new()
+            .default_map_pin_directory(&maps)
+            .load(aya::include_bytes_aligned!(concat!(env!("OUT_DIR"), "/sluice.bpf.o")))
+            .context("this kernel refused the Sluice program")?;
+        let lsm = use_lsm && fs::read_to_string("/sys/kernel/security/lsm").is_ok_and(|l| l.trim().split(',').any(|m| m == "bpf"));
+        let urgent = RingBuf::try_from(bpf.take_map("URGENT").context("URGENT")?)?;
+        let routine = RingBuf::try_from(bpf.take_map("ROUTINE").context("ROUTINE")?)?;
+        let settings = RawSettings {
+            mode: mode as u32,
+            shapes: 0,
+        };
+        let mut s = Self {
+            bpf,
+            urgent,
+            routine,
+            settings,
+            links,
+            lsm,
+        };
+        s.save_settings()?;
+        let mut agents: HashMap<_, u32, u8> = HashMap::try_from(s.bpf.map_mut("AGENTS").context("AGENTS")?)?;
+        agents.insert(&std::process::id(), &1, 0)?;
+        s.attach_files()?;
+        s.identify(Path::new("/proc/self/exe"))
+            .context("the kernel sees a different process ID; in a container, use the host's PID namespace")?;
+        // Network hooks wait for `go_live`, so rules are in place before anything is blocked.
+        s.load_network()?;
+        Ok(s)
+    }
+
+    fn save_settings(&mut self) -> Result<()> {
+        let mut map: Array<_, RawSettings> = Array::try_from(self.bpf.map_mut("SETTINGS").context("SETTINGS")?)?;
+        map.set(0, &self.settings, 0)?;
+        Ok(())
+    }
+
+    fn attach_files(&mut self) -> Result<()> {
+        let btf = Btf::from_sys_fs().context("this kernel has no BTF type information")?;
+        for (name, hook) in [
+            ("on_file_open", "security_file_open"),
+            ("on_file_write", "security_file_permission"),
+        ] {
+            self.fentry(name, hook, &btf)?;
+        }
+        for (name, hook) in [
+            ("on_fork", "sched_process_fork"),
+            ("on_exec", "sched_process_exec"),
+            ("on_exit", "sched_process_exit"),
+        ] {
+            let p: &mut BtfTracePoint = self.bpf.program_mut(name).context(name)?.try_into()?;
+            p.load(hook, &btf).with_context(|| format!("loading {name}"))?;
+            let id = p.attach()?;
+            pin(p.take_link(id)?.into(), &self.links, name)?;
+        }
+        if !self.lsm {
+            self.fentry("on_send_drop", "security_socket_sendmsg", &btf)?;
+            return self.fentry("on_packet_kill", "security_socket_create", &btf);
+        }
+        for (name, hook) in [("on_send_lsm", "socket_sendmsg"), ("on_packet_lsm", "socket_create")] {
+            let p: &mut Lsm = self.bpf.program_mut(name).context(name)?.try_into()?;
+            p.load(hook, &btf).with_context(|| format!("loading {name}"))?;
+            let id = p.attach()?;
+            pin(p.take_link(id)?.into(), &self.links, name)?;
+        }
+        Ok(())
+    }
+
+    fn fentry(&mut self, name: &'static str, hook: &str, btf: &Btf) -> Result<()> {
+        let p: &mut FEntry = self.bpf.program_mut(name).context(name)?.try_into()?;
+        p.load(hook, btf).with_context(|| format!("loading {name}"))?;
+        let id = p.attach().with_context(|| format!("attaching {name}"))?;
+        pin(p.take_link(id)?.into(), &self.links, name)
+    }
+
+    fn load_network(&mut self) -> Result<()> {
+        for name in ["on_connect4", "on_connect6", "on_sendmsg4", "on_sendmsg6"] {
+            let p: &mut CgroupSockAddr = self.bpf.program_mut(name).context(name)?.try_into()?;
+            p.load().with_context(|| format!("loading {name}"))?;
+        }
+        let p: &mut CgroupSock = self.bpf.program_mut("on_sock_create").context("on_sock_create")?.try_into()?;
+        p.load().context("loading on_sock_create")?;
+        let p: &mut CgroupSkb = self.bpf.program_mut("on_egress").context("on_egress")?.try_into()?;
+        p.load().context("loading on_egress")?;
+        Ok(())
+    }
+
+    /// Attaches the network hooks, then retires hooks left by an earlier agent.
+    pub fn go_live(&mut self, cgroup: &Path) -> Result<()> {
+        let root = File::open(cgroup)?;
+        // Kernel links always coexist with other programs; asking for that explicitly is an error.
+        let shared = CgroupAttachMode::Single;
+        for name in ["on_connect4", "on_connect6", "on_sendmsg4", "on_sendmsg6"] {
+            let p: &mut CgroupSockAddr = self.bpf.program_mut(name).context(name)?.try_into()?;
+            let id = p.attach(&root, shared)?;
+            pin(p.take_link(id)?.try_into()?, &self.links, name)?;
+        }
+        let p: &mut CgroupSock = self.bpf.program_mut("on_sock_create").context("on_sock_create")?.try_into()?;
+        let id = p.attach(&root, shared)?;
+        pin(p.take_link(id)?.try_into()?, &self.links, "on_sock_create")?;
+        let p: &mut CgroupSkb = self.bpf.program_mut("on_egress").context("on_egress")?.try_into()?;
+        let id = p.attach(&root, CgroupSkbAttachType::Egress, shared)?;
+        pin(p.take_link(id)?.try_into()?, &self.links, "on_egress")?;
+        let pins = self.links.parent().context("pin folder")?.to_path_buf();
+        remove_links(&pins, Some(&self.links))
+    }
+
+    /// Asks the kernel how it identifies a file. `stat` disagrees on btrfs and overlayfs.
+    pub fn identify(&mut self, path: &Path) -> Result<FileId> {
+        let tid = thread_id();
+        let mut map: HashMap<_, u32, RawFileId> = HashMap::try_from(self.bpf.map_mut("PROBE").context("PROBE")?)?;
+        let _ = map.remove(&tid);
+        let _open = File::open(path).with_context(|| format!("cannot open {}", path.display()))?;
+        let id = map.get(&tid, 0).context("the file sensor is not responding")?;
+        map.remove(&tid)?;
+        Ok(FileId { ino: id.ino, dev: id.dev })
+    }
+
+    pub fn set_mode(&mut self, mode: Mode) -> Result<()> {
+        self.settings.mode = mode as u32;
+        self.save_settings()
+    }
+
+    pub fn configure(&mut self, c: &KernelConfig) -> Result<()> {
+        let mut by_path = StdMap::new();
+        let mut by_file = StdMap::new();
+        for w in &c.watched {
+            let value = RawWatch {
+                file: w.file,
+                group: w.group,
+            };
+            by_path.insert(fixed_path(&w.path)?, value);
+            if let Some(id) = w.id {
+                by_file.insert(RawFileId::from(id), value);
+            }
+        }
+        sync(&mut self.bpf, "WATCH_PATH", &by_path)?;
+        sync(&mut self.bpf, "WATCH_FILE", &by_file)?;
+        let readers = c
+            .readers
+            .iter()
+            .map(|(id, g)| {
+                (
+                    RawReader {
+                        exe: (*id).into(),
+                        group: u64::from(*g),
+                    },
+                    1u8,
+                )
+            })
+            .collect();
+        sync(&mut self.bpf, "READERS", &readers)?;
+        let packet = c.packet_ok.iter().map(|id| (RawFileId::from(*id), 1u8)).collect();
+        sync(&mut self.bpf, "PACKET_OK", &packet)?;
+        sync(&mut self.bpf, "MANAGE", &c.manage_ports.iter().map(|p| (*p, 1u8)).collect())?;
+        sync(
+            &mut self.bpf,
+            "UNITS",
+            &c.rules.iter().filter_map(|r| r.unit).map(|u| (u, 1u8)).collect(),
+        )?;
+
+        let want: StdMap<(u32, [u8; 44]), Key<[u8; 44]>> = c
+            .rules
+            .iter()
+            .map(|r| {
+                let k = r.key();
+                ((k.prefix_len(), k.data()), k)
+            })
+            .collect();
+        let mut trie: LpmTrie<_, [u8; 44], u8> = LpmTrie::try_from(self.bpf.map_mut("RULES").context("RULES")?)?;
+        for k in want.values() {
+            trie.insert(k, &1, 0).context("too many rules")?;
+        }
+        // New shapes go live before old rules leave, so approved traffic never sees a gap.
+        self.settings.shapes = c.rules.iter().fold(0, |s, r| s | r.shape());
+        let stale: Vec<_> = trie
+            .keys()
+            .filter_map(Result::ok)
+            .filter(|k| !want.contains_key(&(k.prefix_len(), k.data())))
+            .collect();
+        for k in stale {
+            trie.remove(&k)?;
+        }
+        self.save_settings()
+    }
+
+    /// Urgent events first, then a bounded number of routine ones.
+    pub fn drain(&mut self, mut each: impl FnMut(Event)) {
+        while let Some(item) = self.urgent.next() {
+            RawEvent::read(&item).map(&mut each);
+        }
+        for _ in 0..4096 {
+            let Some(item) = self.routine.next() else { break };
+            RawEvent::read(&item).map(&mut each);
+        }
+    }
+
+    pub fn lost(&self) -> Result<Lost> {
+        let map: Array<_, u64> = Array::try_from(self.bpf.map("LOST").context("LOST")?)?;
+        Ok(Lost {
+            routine: map.get(&0, 0)?,
+            urgent: map.get(&1, 0)?,
+            limited: map.get(&2, 0)?,
+        })
+    }
+}
+
+fn thread_id() -> u32 {
+    // /proc/thread-self is a link to "<pid>/task/<tid>".
+    fs::read_link("/proc/thread-self")
+        .ok()
+        .and_then(|p| p.file_name()?.to_str()?.parse().ok())
+        .unwrap_or(std::process::id())
+}
+
+fn remove_links(pins: &Path, keep: Option<&Path>) -> Result<()> {
+    for entry in fs::read_dir(pins)?.flatten() {
+        let path = entry.path();
+        let ours = entry.file_name().to_string_lossy().starts_with("links-");
+        if ours && keep != Some(path.as_path()) {
+            for link in fs::read_dir(&path)?.flatten() {
+                fs::remove_file(link.path())?;
+            }
+            fs::remove_dir(&path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes every hook and saved mark. Traffic is unrestricted afterwards.
+pub fn unload(pins: &Path) -> Result<()> {
+    if !pins.exists() {
+        bail!("nothing is loaded");
+    }
+    remove_links(pins, None)?;
+    for map in fs::read_dir(pins.join("maps"))?.flatten() {
+        fs::remove_file(map.path())?;
+    }
+    fs::remove_dir(pins.join("maps"))?;
+    fs::remove_dir(pins)?;
+    Ok(())
+}
+
+pub(crate) fn canonical(addr: [u8; 16]) -> IpAddr {
+    Ipv6Addr::from(addr).to_canonical()
+}

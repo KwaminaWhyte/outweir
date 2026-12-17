@@ -1,0 +1,33 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    # Attack tests need a real kernel, so the container runs privileged on the runner's VM.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./dev.sh sh tests/run.sh
+  supply-chain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Known vulnerabilities
+        run: docker run --rm -v "$PWD":/src ghcr.io/google/osv-scanner:v2.8.0 scan source --lockfile=/src/Cargo.lock
+      - name: Committed secrets
+        run: docker run --rm -v "$PWD":/src ghcr.io/gitleaks/gitleaks:v8.30.1 dir /src --no-banner --redact

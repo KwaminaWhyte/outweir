@@ -1,0 +1,58 @@
+//! Messages between the agent and its clients: one JSON object per line.
+use serde::{Deserialize, Serialize};
+use sluice_model::{Incident, Mode};
+
+pub const SOCKET: &str = "/run/sluice/sluice.sock";
+pub const MAX_REQUEST: u64 = 1 << 20;
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Request {
+    Status,
+    Incidents,
+    Learned,
+    /// Undone after `confirm_within` seconds unless confirmed. None means keep it.
+    Apply {
+        config: String,
+        confirm_within: Option<u64>,
+    },
+    Mode {
+        mode: Mode,
+        confirm_within: Option<u64>,
+    },
+    Confirm,
+    Undo,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Response {
+    Status(Status),
+    Incidents(Vec<Incident>),
+    Learned(Vec<Learned>),
+    Done(String),
+    Error(String),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Status {
+    pub mode: Mode,
+    pub rules: usize,
+    pub watched_files: usize,
+    pub lost_events: u64,
+    pub lost_urgent_events: u64,
+    /// Skipped because one program produced more than 200 a second.
+    pub limited_events: u64,
+    pub unsent_alerts: u32,
+    pub alert_error: Option<String>,
+    pub confirm_seconds_left: Option<u64>,
+    /// Anything that makes protection weaker than the config suggests.
+    pub problems: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Learned {
+    pub program: String,
+    pub dest: String,
+    pub count: u64,
+}

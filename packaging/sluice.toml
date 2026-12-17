@@ -1,0 +1,44 @@
+# Sluice for servers. Start in "learn", review `sluice learned`, then move to
+# "guard" or "enforce". Apply changes with `sluice apply FILE`.
+mode = "learn"
+
+# [[rule]]
+# name  = "API to Postgres"
+# who   = { unit = "api.service", exe = "/srv/api/bin/api" }
+# where = { host = "db.internal", port = 5432, proto = "tcp" }
+
+[[watch]]
+path = "/root/.ssh/id_*"
+readers = ["/usr/bin/ssh", "/usr/bin/ssh-add", "/usr/bin/ssh-keygen"]
+
+[[watch]]
+path = "/home/*/.ssh/id_*"
+readers = ["/usr/bin/ssh", "/usr/bin/ssh-add", "/usr/bin/ssh-keygen"]
+
+[[watch]]
+path = "/root/.aws/credentials"
+
+[[watch]]
+path = "/home/*/.aws/credentials"
+
+[[watch]]
+path = "/root/.kube/config"
+
+[[watch]]
+path = "/home/*/.kube/config"
+
+[[watch]]
+path = "/home/*/.npmrc"
+
+# [alerts.webhook]
+# url = "https://example.com/sluice"
+# secret_file = "/etc/sluice/webhook.key"
+
+# [alerts.email]
+# host = "smtp.example.com"
+# port = 465
+# tls = "tls"
+# from = "sluice@example.com"
+# to = ["you@example.com"]
+# user = "sluice@example.com"
+# password_file = "/etc/sluice/smtp.password"

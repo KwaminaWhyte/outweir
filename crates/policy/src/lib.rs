@@ -1,0 +1,259 @@
+//! The configuration file: parsing and the checks that stop unsafe rules.
+use std::{net::IpAddr, path::PathBuf};
+
+use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
+use sluice_model::{Mode, Severity, is_interpreter};
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub mode: Mode,
+    /// Traffic to this machine itself.
+    #[serde(default = "yes")]
+    pub allow_loopback: bool,
+    /// Name lookups through the servers in resolv.conf.
+    #[serde(default = "yes")]
+    pub allow_resolvers: bool,
+    /// Inbound ports that stay reachable in Isolate mode.
+    #[serde(default = "ssh")]
+    pub manage_ports: Vec<u16>,
+    /// Programs that may open raw or packet sockets in Enforce and Isolate mode.
+    #[serde(default = "packet_programs")]
+    pub packet_programs: Vec<PathBuf>,
+    #[serde(default)]
+    pub rule: Vec<Rule>,
+    #[serde(default)]
+    pub watch: Vec<Watch>,
+    #[serde(default)]
+    pub alerts: Alerts,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    pub name: String,
+    pub who: Who,
+    #[serde(rename = "where")]
+    pub to: Where,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Who {
+    pub exe: Option<PathBuf>,
+    /// A systemd unit, such as `api.service`.
+    pub unit: Option<String>,
+    /// Must be set to true to write a rule for every program.
+    #[serde(default)]
+    pub any: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Where {
+    pub host: Option<String>,
+    pub net: Option<String>,
+    pub port: Option<u16>,
+    pub proto: Option<Proto>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Proto {
+    Tcp = 6,
+    Udp = 17,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Watch {
+    /// May contain `*`, for example `/home/*/.aws/credentials`.
+    pub path: String,
+    /// Programs expected to read this, which therefore aren't marked.
+    #[serde(default)]
+    pub readers: Vec<PathBuf>,
+    /// A fake secret. Any read is an incident.
+    #[serde(default)]
+    pub decoy: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Alerts {
+    #[serde(default = "warning")]
+    pub min_severity: Option<Severity>,
+    pub webhook: Option<Webhook>,
+    pub email: Option<Email>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Webhook {
+    pub url: String,
+    /// Holds the key used to sign each message.
+    pub secret_file: PathBuf,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Email {
+    pub host: String,
+    pub port: u16,
+    pub tls: Tls,
+    pub from: String,
+    pub to: Vec<String>,
+    pub user: Option<String>,
+    pub password_file: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tls {
+    Tls,
+    Starttls,
+    /// Only for a mail server on this machine.
+    None,
+}
+
+fn yes() -> bool {
+    true
+}
+fn ssh() -> Vec<u16> {
+    vec![22]
+}
+fn warning() -> Option<Severity> {
+    Some(Severity::Warning)
+}
+fn packet_programs() -> Vec<PathBuf> {
+    [
+        "/usr/sbin/dhclient",
+        "/usr/sbin/dhcpcd",
+        "/usr/sbin/NetworkManager",
+        "/usr/lib/systemd/systemd-networkd",
+    ]
+    .map(PathBuf::from)
+    .to_vec()
+}
+
+/// Parses `10.0.0.0/8`, `2001:db8::/32` or a single address.
+pub fn parse_net(s: &str) -> Result<(IpAddr, u8)> {
+    let (ip, prefix) = s.split_once('/').map_or((s, None), |(a, b)| (a, Some(b)));
+    let ip: IpAddr = ip.parse().with_context(|| format!("`{s}` is not an address"))?;
+    let max = if ip.is_ipv4() { 32 } else { 128 };
+    let prefix = prefix
+        .map_or(Ok(max), str::parse)
+        .with_context(|| format!("`{s}` has a bad prefix"))?;
+    ensure!(prefix <= max, "`{s}` has a bad prefix");
+    Ok((ip, prefix))
+}
+
+fn local(host: &str) -> bool {
+    host == "localhost" || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+impl Config {
+    pub fn parse(text: &str) -> Result<Self> {
+        let c: Self = toml::from_str(text)?;
+        c.check()?;
+        Ok(c)
+    }
+
+    fn check(&self) -> Result<()> {
+        for r in &self.rule {
+            r.check().with_context(|| format!("rule \"{}\"", r.name))?;
+        }
+        for w in &self.watch {
+            glob::Pattern::new(&w.path).with_context(|| format!("watch `{}`", w.path))?;
+            ensure!(w.path.starts_with('/'), "watch `{}` must be an absolute path", w.path);
+            for reader in &w.readers {
+                ensure!(reader.is_absolute(), "reader `{}` must be an absolute path", reader.display());
+                ensure!(
+                    !is_interpreter(&reader.to_string_lossy()),
+                    "`{}` runs other people's code, so it can't be a trusted reader",
+                    reader.display()
+                );
+            }
+        }
+        if let Some(w) = &self.alerts.webhook {
+            let host = w.url.strip_prefix("http://").map(|r| r.split(['/', '?']).next().unwrap_or(""));
+            let host = host.map(|h| h.rsplit_once(':').map_or(h, |(h, _)| h));
+            ensure!(
+                w.url.starts_with("https://") || host.is_some_and(local),
+                "the webhook must use https"
+            );
+        }
+        if let Some(e) = &self.alerts.email {
+            ensure!(
+                e.tls != Tls::None || local(&e.host),
+                "email without TLS is only allowed to this machine"
+            );
+            ensure!(
+                e.user.is_some() == e.password_file.is_some(),
+                "email needs both `user` and `password_file`, or neither"
+            );
+            ensure!(!e.to.is_empty(), "email needs at least one recipient");
+        }
+        Ok(())
+    }
+}
+
+impl Rule {
+    fn check(&self) -> Result<()> {
+        let named = self.who.exe.is_some() || self.who.unit.is_some();
+        ensure!(named != self.who.any, "`who` needs an exe or unit, or `any = true` on its own");
+        if let Some(exe) = &self.who.exe {
+            ensure!(exe.is_absolute(), "`exe` must be an absolute path");
+            if is_interpreter(&exe.to_string_lossy()) && self.who.unit.is_none() {
+                bail!(
+                    "`{}` runs other people's code; add a `unit` so the rule covers one service",
+                    exe.display()
+                );
+            }
+        }
+        if let Some(unit) = &self.who.unit {
+            ensure!(!unit.contains('/') && unit.contains('.'), "`unit` should look like `api.service`");
+        }
+        match (&self.to.host, &self.to.net) {
+            (Some(h), None) => ensure!(!h.is_empty() && !h.contains(['*', '/', ':']), "`host` must be one plain name"),
+            (None, Some(n)) => drop(parse_net(n)?),
+            _ => bail!("`where` needs either `host` or `net`"),
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rule(who: &str, to: &str) -> Result<Config> {
+        Config::parse(&format!("mode = \"enforce\"\n[[rule]]\nname = \"t\"\nwho = {who}\nwhere = {to}"))
+    }
+
+    #[test]
+    fn accepts_the_documented_rule() {
+        rule(
+            r#"{ unit = "api.service", exe = "/srv/api/bin/api" }"#,
+            r#"{ host = "db.internal", port = 5432, proto = "tcp" }"#,
+        )
+        .unwrap();
+        Config::parse(include_str!("../../../packaging/sluice.toml")).unwrap();
+    }
+
+    #[test]
+    fn refuses_unsafe_or_mistyped_rules() {
+        let to = r#"{ net = "10.0.0.0/8" }"#;
+        assert!(rule(r#"{ exe = "/usr/bin/python3.12" }"#, to).is_err(), "bare interpreter");
+        assert!(rule("{}", to).is_err(), "everyone by accident");
+        assert!(rule(r#"{ any = true, exe = "/bin/x" }"#, to).is_err());
+        assert!(rule("{ any = true }", "{ port = 443 }").is_err(), "everywhere by accident");
+        assert!(rule("{ any = true }", r#"{ net = "10.0.0.0/64" }"#).is_err());
+        assert!(rule(r#"{ exe = "/bin/x", unti = "a.service" }"#, to).is_err(), "typo");
+        assert!(Config::parse("mode = \"learn\"\n[[watch]]\npath = \"/a\"\nreaders = [\"/usr/bin/node\"]").is_err());
+        let hook = |u: &str| Config::parse(&format!("mode = \"learn\"\n[alerts.webhook]\nurl = \"{u}\"\nsecret_file = \"/a\""));
+        assert!(hook("http://example.com/x").is_err());
+        assert!(hook("http://127.0.0.1.evil.com/x").is_err());
+        assert!(hook("http://127.0.0.1:80/x").is_ok());
+    }
+}

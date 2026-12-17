@@ -1,0 +1,25 @@
+# Sluice
+
+Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sensors, privileges or UI stack.
+
+## Conventions
+- Rust, except the eBPF kernel program (C, for CO-RE) and a thin Swift shell for the macOS extension. UI is GPUI + gpui-component, exact versions pinned. No webview, no Tauri, no toolkit switch without the owner's approval.
+- No policy or detection logic in UI crates.
+- No source file over 1000 lines; split by domain.
+- `unsafe` only in sensor crates. No `unwrap`, `expect` or `panic!` outside tests.
+- Never log or store secret values. Never claim data loss is "confirmed" without evidence.
+- UI: tokens only, all states designed, render a screenshot and look at it before calling it done.
+
+## Verify
+- `./dev.sh sh tests/run.sh`: format, lint, unit tests, then the attack tests with and without BPF LSM. Docker must be running.
+- `tests/distros.sh`: the same attack tests on real Ubuntu, Fedora and Debian kernels. Run after changing `crates/sensor-linux`.
+- UI prototype: `cd spikes/ui-list && cargo clippy --release -- -D warnings && cargo build --release`
+
+## Gotchas
+- GPUI 0.3 needs Rust 1.100+; `rust-toolchain.toml` pins it. Build with `runtime_shaders` so Xcode's Metal Toolchain isn't needed.
+- `bpf_d_path` leaves junk after the string terminator. Copy into a zeroed buffer before using it as a map key.
+- A GPUI app owns a hidden helper window. Pick the window by size when taking screenshots.
+- Never use `stat` for a file's kernel identity; it differs on btrfs and overlayfs. Use `Sensor::identify`.
+- The agent needs the host's PID namespace. In containers, pass `--pid=host`.
+- `raw.rs` and `sluice.bpf.c` share struct layouts. Change both together.
+- Old hooks stay attached while a new agent starts, so state both must agree on belongs in a pinned (`KEPT`) map.

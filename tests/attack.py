@@ -1,0 +1,406 @@
+"""End-to-end attack tests for the agent. Fake secrets, private network, disposable machine only.
+
+Run with ./dev.sh sh tests/run.sh, or as root inside a throwaway VM.
+"""
+import hashlib, hmac, http.server, json, os, shutil, socket, subprocess, sys, threading, time
+
+BIN = os.environ.get("SLUICE_BIN", "/target/release")
+HERE = os.path.dirname(os.path.abspath(__file__))
+CG, PINS, T = "/sys/fs/cgroup/sluice-test", "/sys/fs/bpf/sluice-test", os.environ.get("SLUICE_DIR", "/run/sluice-test")
+SOCK = f"{T}/run/sluice.sock"
+OUT, BAD, GOOD = "10.77.0.2", 9001, 9002
+results, got = [], {}
+LSM = os.environ.get("SLUICE_LSM", "on")
+
+
+def sh(cmd, check=True):
+    return subprocess.run(cmd, shell=True, check=check, capture_output=True, text=True)
+
+
+def check(name, ok, detail=""):
+    results.append((name, bool(ok)))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  [{detail}]" if detail and not ok else ""), flush=True)
+
+
+def until(test, seconds=8):
+    end = time.time() + seconds
+    while time.time() < end:
+        if test():
+            return True
+        time.sleep(0.05)
+    return bool(test())
+
+
+# ---------- the machine under test ----------
+sh(f"umount -R {T}; ip netns del sluice-out; ip link del sl0", check=False)
+shutil.rmtree(T, ignore_errors=True)
+os.makedirs(T)
+if "SLUICE_DIR" not in os.environ:
+    sh(f"mount -t tmpfs tmpfs {T}")
+for kind, where in (("bpf", "/sys/fs/bpf"), ("securityfs", "/sys/kernel/security")):
+    if not os.path.ismount(where):
+        sh(f"mount -t {kind} none {where}", check=False)
+subprocess.run([f"{BIN}/sluiced", "unload", "--pins", PINS], capture_output=True)
+for c in ("", "/system.slice", "/system.slice/api.service"):
+    os.makedirs(CG + c, exist_ok=True)
+sh("ip netns add sluice-out && ip link add sl0 type veth peer name sl1 netns sluice-out")
+sh("ip addr add 10.77.0.1/24 dev sl0 && ip -6 addr add fd77::1/64 dev sl0 nodad && ip link set sl0 up")
+n = "ip netns exec sluice-out "
+sh(f"{n} ip addr add 10.77.0.2/24 dev sl1 && {n} ip -6 addr add fd77::2/64 dev sl1 nodad && {n} ip link set sl1 up && {n} ip link set lo up")
+recv = subprocess.Popen(["ip", "netns", "exec", "sluice-out", sys.executable, f"{HERE}/receiver.py", str(BAD), str(GOOD)], stdout=subprocess.PIPE, text=True)
+assert "ready" in recv.stdout.readline()
+
+
+def collect():
+    for line in recv.stdout:
+        port, kind, size = json.loads(line)
+        got[port] = got.get(port, 0) + size
+
+
+threading.Thread(target=collect, daemon=True).start()
+SECRET = f"{T}/aws/.aws/credentials"
+os.makedirs(os.path.dirname(SECRET))
+open(SECRET, "w").write("[default]\naws_secret_access_key = FAKE-VALUE-123\n")
+open(f"{T}/decoy", "w").write("password = FAKE\n")
+os.link(SECRET, f"{T}/hardlink")
+shutil.copy("/bin/cat", f"{T}/trusted-cat")
+shutil.copy(os.path.realpath(sys.executable), f"{T}/api")
+for f, v in (("hook.key", "0123456789abcdef-test"), ("smtp.pw", "x")):  # gitleaks:allow, made-up test key
+    open(f"{T}/{f}", "w").write(v)
+    os.chmod(f"{T}/{f}", 0o600)
+
+# ---------- alert receivers ----------
+hooks, mails = [], []
+
+
+class Hook(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        want = hmac.new(b"0123456789abcdef-test", self.headers["X-Sluice-Time"].encode() + b"." + body, hashlib.sha256).hexdigest()
+        hooks.append((hmac.compare_digest(want, self.headers["X-Sluice-Signature"]), json.loads(body)))
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+def smtp():
+    s = socket.create_server(("127.0.0.1", 2525))
+    while True:
+        c, _ = s.accept()
+        f = c.makefile("rwb", 0)
+        f.write(b"220 test\r\n")
+        data = None
+        for raw in f:
+            line = raw.decode().rstrip()
+            if data is not None:
+                if line == ".":
+                    mails.append("\n".join(data))
+                    data = None
+                    f.write(b"250 ok\r\n")
+                else:
+                    data.append(line)
+            elif line.upper() == "DATA":
+                data = []
+                f.write(b"354 go\r\n")
+            elif line.upper() == "QUIT":
+                f.write(b"221 bye\r\n")
+                break
+            else:
+                f.write(b"250 ok\r\n")
+        c.close()
+
+
+threading.Thread(target=smtp, daemon=True).start()
+
+# ---------- helpers ----------
+BASE = f"""
+[[rule]]
+name = "approved host"
+who = {{ any = true }}
+where = {{ net = "{OUT}", port = {GOOD}, proto = "tcp" }}
+[[watch]]
+path = "{T}/aws/.aws/cred*"
+readers = ["{T}/trusted-cat"]
+[[watch]]
+path = "{T}/decoy"
+decoy = true
+"""
+ALERTS = f"""
+[alerts.webhook]
+url = "http://127.0.0.1:8088/hook"
+secret_file = "{T}/hook.key"
+[alerts.email]
+host = "127.0.0.1"
+port = 2525
+tls = "none"
+from = "sluice@example.com"
+to = ["owner@example.com"]
+"""
+agent = None
+
+
+def config(mode, extra=""):
+    return f'mode = "{mode}"\nmanage_ports = [7022]\n' + BASE + extra
+
+
+def start(mode, extra="", keep=False):
+    global agent
+    stop()
+    if not keep:
+        shutil.rmtree(f"{T}/state", ignore_errors=True)
+    open(f"{T}/sluice.toml", "w").write(config(mode, extra))
+    log = open(f"{T}/agent.log", "w")
+    agent = subprocess.Popen(
+        [f"{BIN}/sluiced", "run", "--config", f"{T}/sluice.toml", "--state", f"{T}/state", "--socket", SOCK, "--cgroup", CG, "--pins", PINS, "--lsm", LSM],
+        stdout=log, stderr=log,
+    )
+    if not until(lambda: "is running" in open(f"{T}/agent.log").read() or agent.poll() is not None) or agent.poll() is not None:
+        sys.exit("agent failed to start:\n" + open(f"{T}/agent.log").read())
+
+
+def stop():
+    if agent and agent.poll() is None:
+        agent.kill()
+        agent.wait()
+
+
+def ask(request):
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(30)
+    s.connect(SOCK)
+    s.sendall(json.dumps(request).encode() + b"\n")
+    return json.loads(s.makefile().readline())
+
+
+def incidents():
+    return ask("incidents")["incidents"]
+
+
+def theft(exposure):
+    return lambda: any(i["severity"] == "critical" and i["exposure"] == exposure for i in incidents())
+
+
+def code(body, unit="", exe=sys.executable):
+    pre = f"import os,socket,subprocess,sys,time\nopen('{CG}{unit}/cgroup.procs','w').write(str(os.getpid()))\n"
+    return [exe, "-c", pre + body]
+
+
+def run(body, unit="", exe=sys.executable):
+    env = dict(os.environ, PYTHONHOME=sys.prefix)
+    r = subprocess.run(code(body, unit, exe), capture_output=True, text=True, timeout=30, env=env)
+    time.sleep(0.2)
+    return r
+
+
+READ = f"open('{SECRET}').read()\n"
+
+
+def send(port, host=OUT, size=100):
+    return f"s=socket.create_connection(('{host}',{port}),2); s.sendall(b'x'*{size}); s.close()\n"
+
+
+def nothing_leaves(name, body, **kw):
+    before = got.get(BAD, 0)
+    r = run(body, **kw)
+    time.sleep(0.2)
+    leaked = got.get(BAD, 0) - before
+    check(name, leaked == 0, f"leaked {leaked} bytes, exit {r.returncode}")
+    return r
+
+
+def arrives(name, port, body, **kw):
+    before = got.get(port, 0)
+    r = run(body, **kw)
+    check(name, until(lambda: got.get(port, 0) > before, 2), r.stderr.strip()[-200:])
+
+
+lsm = open("/sys/kernel/security/lsm").read().strip() if os.path.exists("/sys/kernel/security/lsm") else "unknown"
+if "bpf" not in lsm.split(","):
+    LSM = "off"
+print(f"kernel {os.uname().release} {os.uname().machine} | lsm {lsm} | using lsm: {LSM}")
+arrives("control: without the agent, data arrives", BAD, send(BAD))
+
+# ---------- guard mode ----------
+start("guard", ALERTS)
+print("--    " + (" | ".join(ask("status")["status"]["problems"]) or "no problems reported"))
+arrives("guard: a clean program may connect anywhere", BAD, send(BAD))
+nothing_leaves("guard: read secret, then connect", READ + send(BAD))
+check("incident: recorded as read, send blocked", until(theft("read_send_blocked")))
+i = next(x for x in incidents() if x["severity"] == "critical")
+check("incident: names the file and its keys, never values", i["files"][0]["path"] == SECRET and "aws_secret_access_key" in i["files"][0]["keys"] and "FAKE-VALUE" not in json.dumps(i), i)
+check("alert: email arrives", until(lambda: len(mails) > 0))
+check("alert: webhook outage is visible", until(lambda: ask("status")["status"]["unsent_alerts"] > 0 and ask("status")["status"]["alert_error"]))
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8088), Hook)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+check("alert: webhook is retried and correctly signed", until(lambda: hooks and hooks[0][0], 20))
+check("alert: no file path or key name leaves the machine", hooks and mails and not any(w in json.dumps(hooks) + "".join(mails) for w in ("credentials", "aws_secret", "FAKE")))
+nothing_leaves("guard: connect first, then read the secret", f"s=socket.create_connection(('{OUT}',{BAD}),2)\n" + READ + "s.sendall(b'x'*100); time.sleep(.3)")
+r = run(f"s=socket.create_connection(('{OUT}',{BAD}),2)\n" + READ + "s.sendall(b'x'*100)")
+check("guard: that send fails at once, nothing stays queued", "PermissionError" in r.stderr or LSM == "off", r.stderr[-200:])
+nothing_leaves("guard: child sends on a connection opened by its parent", f"s=socket.create_connection(('{OUT}',{BAD}),2)\npid=os.fork()\nif pid==0:\n {READ} s.sendall(b'x'*100); time.sleep(.3); os._exit(0)\nos.waitpid(pid,0)")
+nothing_leaves("guard: sendfile on an existing connection", f"s=socket.create_connection(('{OUT}',{BAD}),2)\nf=open('{SECRET}','rb'); os.sendfile(s.fileno(),f.fileno(),0,40); time.sleep(.3)")
+nothing_leaves("guard: parent reads, child sends", READ + f"subprocess.run([sys.executable,'-c',{('import socket' + chr(10) + send(BAD))!r}])")
+nothing_leaves("guard: read through a hard link", f"open('{T}/hardlink').read()\n" + send(BAD))
+nothing_leaves("guard: IPv6", READ + send(BAD, "fd77::2"))
+nothing_leaves("guard: UDP without connect", READ + f"socket.socket(2,2).sendto(b'x'*9,('{OUT}',{BAD}))")
+nothing_leaves("guard: TCP Fast Open", READ + f"socket.socket().sendto(b'x'*9,0x20000000,('{OUT}',{BAD}))")
+nothing_leaves("guard: Multipath TCP", READ + f"s=socket.socket(2,1,262); s.settimeout(2); s.connect(('{OUT}',{BAD + 1000})); s.sendall(b'x'*9)")
+r = run(READ + "socket.socket(2,3,17)")
+check("guard: raw IP socket refused", r.returncode != 0)
+r = run(READ + "socket.socket(17,3,0)\nprint('got it')")
+check("guard: packet socket refused", "got it" not in r.stdout)
+r = run("socket.socket(17,3,0)\nprint('got it')")
+check("guard: clean program may still use a packet socket", "got it" in r.stdout, r.stderr[-100:])
+run(READ + f"open('{T}/drop1','w').write('copy')")
+nothing_leaves("guard: secret copied to a file, unrelated program sends it", f"open('{T}/drop1').read()\n" + send(BAD))
+run(f"subprocess.run('cat {SECRET} > {T}/drop2', shell=True)")
+nothing_leaves("guard: same, copied with a shell redirect", f"open('{T}/drop2').read()\n" + send(BAD))
+arrives("guard: approved destination works after reading the secret", GOOD, READ + send(GOOD))
+arrives("guard: trusted reader isn't marked", BAD, f"subprocess.run(['{T}/trusted-cat','{SECRET}'],capture_output=True)\n" + send(BAD))
+srvp = subprocess.Popen(code(READ + "s=socket.create_server(('10.77.0.1',7000)); print('up',flush=True)\nc,_=s.accept(); c.sendall(b'hello'); time.sleep(.3)"), stdout=subprocess.PIPE, text=True)
+srvp.stdout.readline()
+r = sh(f"{n} {sys.executable} -c \"import socket; print(socket.create_connection(('10.77.0.1',7000),2).recv(9))\"", check=False)
+srvp.wait()
+check("guard: a server that read its config can still answer clients", "hello" in r.stdout, r.stderr[-200:])
+open(f"{T}/new", "w").write("rotated = 1\n")
+os.replace(f"{T}/new", SECRET)
+nothing_leaves("guard: secret file just replaced by an editor", READ + send(BAD))
+before = len(incidents())
+run(f"open('{T}/decoy').read()")
+check("guard: reading a decoy is an incident by itself", until(lambda: len(incidents()) > before))
+
+# ---------- restart and crash ----------
+p = subprocess.Popen(code(READ + "print('read',flush=True); sys.stdin.readline()\n" + send(BAD)), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+p.stdout.readline()
+stop()
+nothing_leaves("agent killed: protection continues", READ + send(BAD))
+start("guard", keep=True)
+before = got.get(BAD, 0)
+p.communicate("\n")
+time.sleep(0.3)
+check("agent restarted: earlier marks are remembered", got.get(BAD, 0) == before)
+r = run(f"open('{T}/agent.log').read(); open('{T}/state/sluice.db','rb').read()\n" + send(BAD))
+check("agent restarted: the agent isn't mistaken for a thief", r.returncode == 0, r.stderr[-200:])
+check("agent restarted: only one set of hooks remains", len([d for d in os.listdir(PINS) if d.startswith("links-")]) == 1)
+
+# ---------- enforce mode and rules ----------
+sh(f"grep -q sluice-host /etc/hosts || echo '{OUT} sluice-host' >> /etc/hosts")
+RULES = f"""
+[[rule]]
+name = "api binary"
+who = {{ exe = "{T}/api" }}
+where = {{ host = "sluice-host", port = {BAD} }}
+[[rule]]
+name = "api unit"
+who = {{ unit = "api.service" }}
+where = {{ net = "10.77.0.0/24", proto = "udp" }}
+"""
+start("enforce", RULES)
+nothing_leaves("enforce: unknown destination denied", send(BAD))
+arrives("enforce: rule by program and host name", BAD, send(BAD), exe=f"{T}/api")
+udp = f"socket.socket(2,2).sendto(b'x'*9,('{OUT}',{BAD}))"
+arrives("enforce: rule by systemd unit and network", BAD, udp, unit="/system.slice/api.service")
+nothing_leaves("enforce: unit rule doesn't cover other programs", udp)
+nothing_leaves("enforce: unit rule doesn't cover other protocols", send(BAD), unit="/system.slice/api.service")
+r = run("socket.socket(17,3,0)\nprint('got it')")
+check("enforce: packet socket refused even when clean", "got it" not in r.stdout)
+check("enforce: plain block is a warning", until(lambda: any(i["severity"] == "warning" for i in incidents())))
+shutil.copy(f"{T}/api", f"{T}/api.new")
+os.replace(f"{T}/api.new", f"{T}/api")
+time.sleep(6)
+arrives("enforce: rule follows an upgraded program", BAD, send(BAD), exe=f"{T}/api")
+
+# ---------- safe changes ----------
+saved = open(f"{T}/sluice.toml").read()
+ask({"apply": {"config": config("learn"), "confirm_within": 2}})
+arrives("apply: new config is active at once", BAD, send(BAD))
+time.sleep(2.5)
+nothing_leaves("apply: undone when not confirmed", send(BAD))
+check("apply: file untouched until confirmed", open(f"{T}/sluice.toml").read() == saved)
+check("apply: a bad config is refused", "error" in ask({"apply": {"config": 'mode = "lern"', "confirm_within": None}}))
+ask({"apply": {"config": config("learn"), "confirm_within": 60}})
+ask("confirm")
+check("apply: saved once confirmed", 'mode = "learn"' in open(f"{T}/sluice.toml").read())
+
+# ---------- learn mode ----------
+arrives("learn: theft is allowed but reported", BAD, READ + send(BAD, size=5000))
+check("learn: incident says likely exposed", until(theft("likely")))
+check("learn: destinations are listed for review", any(f"{OUT}:{BAD}" in x["dest"] for x in ask("learned")["learned"]))
+
+# ---------- isolate ----------
+p = subprocess.Popen(code(f"s=socket.create_connection(('{OUT}',{BAD}),2)\nprint('up',flush=True); sys.stdin.readline(); s.sendall(b'x'*100); time.sleep(.3)"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+p.stdout.readline()
+keep = subprocess.Popen(code("s=socket.create_server(('10.77.0.1',7022)); print('up',flush=True)\nc,_=s.accept(); c.sendall(b'shell'); time.sleep(.3)"), stdout=subprocess.PIPE, text=True)
+keep.stdout.readline()
+ask({"mode": {"mode": "isolate", "confirm_within": None}})
+before = got.get(BAD, 0)
+p.communicate("\n")
+time.sleep(0.3)
+check("isolate: cuts connections that were already open", got.get(BAD, 0) == before, f"leaked {got.get(BAD, 0) - before}")
+r = sh(f"{n} {sys.executable} -c \"import socket; print(socket.create_connection(('10.77.0.1',7022),2).recv(9))\"", check=False)
+keep.kill()
+check("isolate: the management port still answers", "shell" in r.stdout, r.stderr[-200:])
+
+# ---------- the agent itself ----------
+def as_nobody():
+    os.setgid(65534)
+    os.setuid(65534)
+
+
+r = subprocess.run([f"{BIN}/sluice", "mode", "learn", "--now"], env={"SLUICE_SOCKET": SOCK}, capture_output=True, text=True, preexec_fn=as_nobody)
+check("control: ordinary users can't change the mode", r.returncode != 0 and ask("status")["status"]["mode"] == "isolate")
+s = socket.socket(socket.AF_UNIX)
+s.connect(SOCK)
+s.sendall(b"\xff\x00{{{\n")
+check("control: junk input is rejected, agent survives", b"error" in s.recv(999) and "status" in ask("status"))
+tcp = {l.split()[9] for f in ("tcp", "tcp6", "udp", "udp6") for l in open(f"/proc/{agent.pid}/net/{f}").readlines()[1:]}
+fds = {os.readlink(f"/proc/{agent.pid}/fd/{f}") for f in os.listdir(f"/proc/{agent.pid}/fd")}
+check("control: agent has no network sockets open", not any(f"socket:[{i}]" in fds for i in tcp))
+
+# ---------- flood ----------
+start("learn")
+flood = subprocess.Popen(code(f"s=socket.socket(2,2); s.setsockopt(1,6,1)\nfor i in range(400000):\n s.connect(('10.77.%d.%d'%(i>>8&255,i&255),1+i%60000))\nprint('done')"), stdout=subprocess.PIPE, text=True)
+time.sleep(0.5)
+run(READ + send(BAD, size=5000))
+check("flood: the flood itself completed", "done" in flood.communicate()[0])
+found = until(theft("likely"))
+st = ask("status")["status"]
+check("flood: theft is still caught among 400,000 connections", found and st["lost_urgent_events"] == 0, st)
+check("flood: skipped events are counted, not hidden", st["limited_events"] > 100000, st)
+
+# ---------- cost ----------
+BENCH = f"""
+import time
+def best(f,n=40000):
+    r=[]
+    for _ in range(7):
+        t=time.perf_counter_ns()
+        for _ in range(n): f()
+        r.append((time.perf_counter_ns()-t)/n)
+    return min(r)
+u=socket.socket(2,2)
+fd=os.open('{T}/bench',os.O_RDWR|os.O_CREAT)
+def op(): os.close(os.open('{T}/bench',0))
+print(best(lambda:u.connect(('{OUT}',{GOOD}))),best(lambda:u.connect(('{OUT}',{BAD}))),best(op),best(lambda:os.pwrite(fd,b'x',0)))
+"""
+on = list(map(float, run(BENCH).stdout.split()))
+time.sleep(1)
+cpu = lambda: sum(map(int, open(f"/proc/{agent.pid}/stat").read().rsplit(")", 1)[1].split()[11:13]))
+c0 = cpu()
+time.sleep(10)
+idle = (cpu() - c0) / os.sysconf("SC_CLK_TCK") / 10 * 100
+rss = int(next(l for l in open(f"/proc/{agent.pid}/status") if l.startswith("VmRSS")).split()[1]) / 1024
+stop()
+subprocess.run([f"{BIN}/sluiced", "unload", "--pins", PINS], check=True)
+check("unload: removes every hook", not os.path.exists(PINS))
+arrives("unload: traffic flows again", BAD, READ + send(BAD))
+off = list(map(float, run(BENCH).stdout.split()))
+names = ("approved connect", "recorded connect", "file open", "file write")
+print("COST  " + " | ".join(f"{k} +{a - b:.0f} ns ({b:.0f} base)" for k, a, b in zip(names, on, off)))
+print(f"COST  agent memory {rss:.1f} MB | idle CPU {idle:.2f}%")
+recv.kill()
+bad = [name for name, ok in results if not ok]
+print(f"{len(results) - len(bad)}/{len(results)} passed" + "".join(f"\n  failed: {b}" for b in bad))
+sys.exit(1 if bad else 0)

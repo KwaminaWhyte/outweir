@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sluice v1 specification</title>
+<style>
+:root{--bg:#f5f7f6;--panel:#fff;--ink:#14211f;--mute:#586863;--line:#d5dedb;--accent:#0b6e66;--soft:#e0efec;--warn:#9a5b00;--warnbg:#fbeed6;--bad:#ad2b21;--badbg:#fae3e0;--ok:#256b3c;--okbg:#e0f0e4}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1615;--panel:#152120;--ink:#e3ecea;--mute:#95a8a3;--line:#293937;--accent:#5cc4b8;--soft:#173532;--warn:#f0b45c;--warnbg:#382a12;--bad:#ff8f84;--badbg:#3d1d1a;--ok:#7fd09a;--okbg:#17331f}}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+.wrap{max-width:1180px;margin:auto;display:grid;grid-template-columns:210px minmax(0,1fr);gap:48px;padding:40px 24px 100px}
+nav{position:sticky;top:24px;align-self:start;font-size:14px;max-height:calc(100vh - 48px);overflow:auto}
+nav a{display:block;padding:4px 0;color:var(--mute);text-decoration:none}nav a:hover{color:var(--accent)}nav b{display:block;margin-bottom:8px}
+h1{font-size:36px;line-height:1.15;margin:0 0 12px;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:24px;margin:56px 0 12px;letter-spacing:-.01em}h3{font-size:17px;margin:28px 0 6px}
+p,li{max-width:72ch}a{color:var(--accent)}.lead{font-size:19px;color:var(--mute)}.meta{font-size:14px;color:var(--mute)}
+.tw{overflow-x:auto;margin:16px 0;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;line-height:1.5}th,td{text-align:left;vertical-align:top;padding:10px 14px;border-bottom:1px solid var(--line);min-width:90px}
+tr:last-child td{border-bottom:0}th{font-weight:600;color:var(--mute);font-size:13px}
+code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.9em}code{background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;overflow-x:auto;line-height:1.5}pre code{background:none;padding:0}
+.note{background:var(--soft);border-radius:8px;padding:14px 18px;margin:18px 0}.note.w{background:var(--warnbg)}.note p{margin:0}
+.t{display:inline-block;font-size:12.5px;font-weight:600;padding:1px 8px;border-radius:5px;white-space:nowrap}.t.b{background:var(--badbg);color:var(--bad)}.t.w{background:var(--warnbg);color:var(--warn)}.t.o{background:var(--okbg);color:var(--ok)}
+svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif;fill:var(--ink)}svg .s{font-size:12px;fill:var(--mute)}svg rect{fill:var(--panel);stroke:var(--line)}svg .k{fill:var(--soft);stroke:var(--accent)}svg .zone{fill:none;stroke-dasharray:5 4}svg path{stroke:var(--mute);fill:none;stroke-width:1.5}
+.fig{overflow-x:auto;margin:20px 0}.fig svg{min-width:760px}
+@media(max-width:860px){.wrap{display:block;padding:24px 16px 80px}nav{position:static;max-height:none;margin-bottom:32px;columns:2}h1{font-size:29px}}
+.win{border:1px solid var(--line);border-radius:11px;background:var(--panel);overflow:hidden;margin:20px 0;font-size:13.5px;line-height:1.45}
+.bar{display:flex;align-items:center;gap:7px;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--mute)}.bar i{width:11px;height:11px;border-radius:50%;background:var(--line)}.bar span{margin-left:10px}
+.body{display:grid;grid-template-columns:150px minmax(0,1fr)}.side{border-right:1px solid var(--line);padding:12px 8px}.side div{padding:6px 10px;border-radius:6px;color:var(--mute)}.side .on{background:var(--soft);color:var(--ink);font-weight:600}
+.main{padding:20px 22px}.main h4{font-size:19px;line-height:1.3;margin:6px 0 4px}.main p{margin:0;color:var(--mute)}
+.ev{display:grid;grid-template-columns:66px minmax(0,1fr);gap:4px 12px;margin:18px 0}.ev time{color:var(--mute);font-variant-numeric:tabular-nums}
+.lost{border-top:1px solid var(--line);margin-top:8px}.lost div{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}.btns span{padding:6px 13px;border:1px solid var(--line);border-radius:6px}.btns .p{background:var(--accent);border-color:var(--accent);color:var(--panel);font-weight:600}
+.sw{display:flex;flex-wrap:wrap;gap:12px}.sw div{font-size:13px;width:104px}.sw i{display:block;height:44px;border-radius:7px;border:1px solid var(--line);margin-bottom:5px}
+@media(max-width:600px){.body{display:block}.side{display:none}}
+</style></head>
+<body><div class="wrap"><nav aria-label="Contents"><b>Contents</b><a href="#summary">Summary</a><a href="#scope">Scope</a><a href="#ui-stack">UI stack decision: GPUI</a><a href="#architecture">Architecture</a><a href="#platforms">Platform sensors</a><a href="#features">Features</a><a href="#packages">Package checks</a><a href="#ai">AI help</a><a href="#ux">Interface</a><a href="#budgets">Performance budgets</a><a href="#milestones">Milestones</a><a href="#m0">M0 results so far</a><a href="#m1">M1 results so far</a><a href="#decisions">Decisions</a><a href="#sources">Sources</a></nav><main>
+<h1>Sluice v1 specification</h1>
+<p class="lead">A native app and background agent that control which programs can send data where, alert you when something tries, and show what was probably exposed if data got out.</p>
+<p class="meta">Draft 1, 17 December 2026. "Sluice" is a working name. Companion: <a href="threat-model.html">threat model</a>.</p>
+
+<h2 id="summary">Summary</h2>
+<ul>
+<li><b>Covers</b> macOS, Windows and mainstream Linux, on desktops and headless servers.</li>
+<li><b>Built in</b> Rust, with a GPUI interface. No webview, no Electron, no Tauri.</li>
+<li><b>Split in three:</b> a privileged agent that always runs, a tiny tray helper, and the full app, which uses no memory when closed.</li>
+<li><b>Different from existing firewalls</b> because it links file reads to network sends, then produces a "what was exposed" report with keys to rotate.</li>
+</ul>
+<div class="note w"><p><b>The promise we can keep:</b> reduce theft, detect it quickly, and explain the likely damage. Sluice can't stop every leak, and most traffic is encrypted, so "what was lost" is evidence-based inference unless stated otherwise. The product must never claim more.</p></div>
+
+<h2 id="scope">Scope</h2>
+<h3>Who it is for</h3>
+<p>Developers and small teams who run their own laptops and a few servers, and have no security team or enterprise endpoint product.</p>
+<div class="tw"><table><tr><th>In v1</th><th>Not in v1</th></tr>
+<tr><td>Per-program outbound rules by domain, IP, port and protocol</td><td>Inbound firewall, VPN, antivirus scanning</td></tr>
+<tr><td>Learn, Guard, Ask and Enforce modes, plus one-click Isolate</td><td>Decrypting TLS traffic</td></tr>
+<tr><td>Watching reads of sensitive files</td><td>Blocking file reads (needs a Windows kernel driver)</td></tr>
+<tr><td>Incidents, exposure report, rotation checklist</td><td>Database query inspection</td></tr>
+<tr><td>Popup, email, SMS and webhook alerts</td><td>Hosted cloud dashboard, mobile app</td></tr>
+<tr><td>Managing remote Linux servers from the desktop app</td><td>GitHub Actions and other hosted CI runners</td></tr></table></div>
+
+<h2 id="ui-stack">UI stack decision: GPUI</h2>
+<p>Discord's CTO confirmed its new desktop client uses <b>GPUI</b>, the GPU-accelerated Rust framework made for the Zed editor, and explicitly not Tauri. Early internal builds used about 290 MB with two accounts signed in and started almost instantly, against 5.5 s on Electron (<a href="https://www.infoq.com/news/2026/11/discord-rust-rewrite-gpui-zed/">InfoQ</a>). Those are Discord's early figures, not a prediction for Sluice.</p>
+<div class="tw"><table><tr><th>Option</th><th>Strength</th><th>Cost</th><th>Verdict</th></tr>
+<tr><td><b>GPUI 0.3</b> with gpui-component 1.0</td><td>Draws with Metal, DirectX 11 or wgpu. Virtual lists suit a live connection log. 60+ ready components. Apache-2.0.</td><td>Pre-1.0, so releases can break APIs. No tray API found in the crate.</td><td><span class="t o">Chosen</span></td></tr>
+<tr><td>Slint 1.19</td><td>Stable 1.x releases, small footprint</td><td>Separate UI language; licence terms need checking for a commercial product</td><td>Fallback</td></tr>
+<tr><td>egui 0.38</td><td>Simple and quick to build</td><td>Needs the most styling work to feel like a polished consumer app</td><td>No</td></tr>
+<tr><td>SwiftUI + WinUI + GTK</td><td>Real OS controls everywhere</td><td>Three interfaces to build and keep in step</td><td>No for v1</td></tr></table></div>
+<div class="note"><p><b>What "native" means here.</b> GPUI compiles to a native binary, but it draws its own controls rather than using AppKit or WinUI widgets. We get the native feel by matching each platform's window controls, menus, shortcuts, system font, notifications, focus and scrolling.</p></div>
+<h3>Rules for living with GPUI</h3>
+<ul>
+<li>Pin exact versions of GPUI and gpui-component. Upgrade on purpose, in one separate change.</li>
+<li>No policy or detection logic in the UI crate. The agent works without any interface.</li>
+<li>Use the <code>tray-icon</code> crate for the tray.</li>
+<li>Keyboard and screen reader access from the first screen. GPUI 0.3 includes AccessKit support.</li>
+<li>No toolkit switch later without a screenshot of the problem and the owner's approval.</li></ul>
+
+<h2 id="architecture">Architecture</h2>
+<div class="fig"><svg viewBox="0 0 900 400" role="img" aria-label="Kernel sensors feed the agent, which stores events, sends alerts and serves the tray, app and command line. Remote servers connect through SSH.">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M1 1L7 4L1 7"/></marker></defs>
+<rect class="zone" x="10" y="30" width="590" height="255" rx="10"/><text class="s" x="24" y="22">Your machine</text>
+<rect x="30" y="60" width="150" height="195" rx="8"/><text x="46" y="88">OS sensors</text><text class="s" x="46" y="116">Connections</text><text class="s" x="46" y="138">File reads</text><text class="s" x="46" y="160">Process starts</text><text class="s" x="46" y="182">DNS answers</text><text class="s" x="46" y="204">Bytes sent</text>
+<rect class="k" x="240" y="60" width="160" height="195" rx="8"/><text x="256" y="88">Agent (root)</text><text class="s" x="256" y="116">Rules engine</text><text class="s" x="256" y="138">Correlation</text><text class="s" x="256" y="160">Incidents</text><text class="s" x="256" y="182">Alert queue</text><text class="s" x="256" y="204">SQLite event log</text>
+<rect x="460" y="60" width="120" height="50" rx="8"/><text x="476" y="90">App (GPUI)</text><rect x="460" y="132" width="120" height="50" rx="8"/><text x="476" y="162">Tray helper</text><rect x="460" y="205" width="120" height="50" rx="8"/><text x="476" y="235">CLI</text>
+<path d="M180 135H238" marker-end="url(#a)"/><text class="s" x="184" y="127">events</text><path d="M240 195H182" marker-end="url(#a)"/><text class="s" x="188" y="213">rules</text>
+<path d="M400 85H458" marker-end="url(#a)"/><path d="M400 157H458" marker-end="url(#a)"/><path d="M400 230H458" marker-end="url(#a)"/>
+<rect x="690" y="60" width="190" height="50" rx="8"/><text x="706" y="82">Linux server agent</text><text class="s" x="706" y="100">No open port added</text><path d="M580 85H688" marker-end="url(#a)"/><text class="s" x="610" y="77">over SSH</text>
+<rect x="225" y="330" width="190" height="50" rx="8"/><text x="241" y="352">Alert providers</text><text class="s" x="241" y="370">Email, SMS, webhook</text><path d="M320 255V328" marker-end="url(#a)"/></svg></div>
+<div class="tw"><table><tr><th>Process</th><th>Runs as</th><th>Job</th></tr>
+<tr><td><code>sluiced</code></td><td>Root, LocalSystem, or a macOS system extension</td><td>Enforces rules, records events, finds incidents, sends alerts. Runs without a logged-in user.</td></tr>
+<tr><td><code>sluice-tray</code></td><td>User</td><td>Status icon, notifications, opens the app. No GPUI loaded.</td></tr>
+<tr><td><code>sluice-app</code></td><td>User</td><td>Full interface. Exits fully when closed.</td></tr>
+<tr><td><code>sluice</code></td><td>User</td><td>CLI for servers and scripts.</td></tr></table></div>
+<p>Local clients use a Unix socket, or a named pipe on Windows. The agent checks the caller's identity, and changing rules needs administrator approval. For servers, the app tunnels to that socket over the user's existing SSH access.</p>
+
+<h3>Workspace layout</h3>
+<pre><code>crates/
+  model/           events, rules, incidents (no I/O)
+  policy/          rule matching
+  correlate/       incident detection, exposure scoring
+  store/           SQLite, retention
+  alert/           email, SMS, webhook, offline queue
+  protocol/        agent and client messages
+  sensor/          shared trait
+  sensor-sim/      replays recorded attacks, for tests and UI work
+  sensor-linux/    sensor-macos/    sensor-windows/
+  agent/  tray/  cli/
+  ui-kit/          tokens and components
+  app/             GPUI screens
+xtask/             single verification command</code></pre>
+
+<h2 id="platforms">Platform sensors</h2>
+<div class="tw"><table><tr><th></th><th>Linux</th><th>macOS</th><th>Windows</th></tr>
+<tr><td><b>Block connections</b></td><td>eBPF cgroup hooks, plus BPF LSM for sends and packet sockets, through <code>aya</code></td><td>Network Extension content filter</td><td>Windows Filtering Platform (WFP), from user mode</td></tr>
+<tr><td><b>Ask before connecting</b></td><td>Deny, prompt, allow the retry</td><td>Pause the flow while asking</td><td>Deny, prompt, allow the retry</td></tr>
+<tr><td><b>See file reads</b></td><td>eBPF hooks on file open and write, so copies are followed</td><td>Endpoint Security, through <code>endpoint-sec</code></td><td>Audit rules on watched paths, plus ETW for context</td></tr>
+<tr><td><b>Program identity</b></td><td>Path, hash, package, systemd unit, container</td><td>Team ID and signing ID</td><td>Publisher signature and path</td></tr>
+<tr><td><b>If the agent stops</b></td><td>Pinned eBPF keeps the last rules</td><td>To confirm in spike</td><td>Persistent WFP filters keep the last rules</td></tr>
+<tr><td><b>External gate</b></td><td>None</td><td>Apple must grant the Endpoint Security entitlement; user must grant Full Disk Access</td><td>Code signing certificate; no kernel driver in v1</td></tr>
+<tr><td><b>Initial target</b></td><td>Ubuntu 22.04+, Debian 12+, Fedora, RHEL 9, Arch; cgroup v2 and BTF needed</td><td>macOS 14+, Apple silicon first</td><td>Windows 11, x64 first</td></tr></table></div>
+<ul>
+<li><b>Linux kernel code:</b> a small C program, loaded and controlled from Rust.</li>
+<li><b>macOS language:</b> a thin Swift shell for the system extension, calling Rust for all decisions. The app stays Rust.</li>
+<li><b>Windows driver:</b> blocking file reads would need a minifilter. Microsoft asks for 30 business days just to assign its altitude (<a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/ifs/minifilter-altitude-request">docs</a>), so it is deferred.</li>
+<li><b>Linux capability check:</b> the installer tests the running kernel and says which protections are active. It never silently downgrades.</li></ul>
+
+<h2 id="features">Features</h2>
+<h3>1. Rules and modes</h3>
+<div class="tw"><table><tr><th>Mode</th><th>Unknown connection</th><th>Default for</th></tr>
+<tr><td>Learn</td><td>Allowed and recorded. High-risk patterns still alert.</td><td>First 7 days everywhere</td></tr>
+<tr><td>Guard</td><td>Allowed, until the program reads a watched secret. Then denied.</td><td>Servers, after Learn</td></tr>
+<tr><td>Ask</td><td>Held or denied until you choose</td><td>Desktops</td></tr>
+<tr><td>Enforce</td><td>Denied and reported</td><td>Servers with a reviewed ruleset</td></tr>
+<tr><td>Isolate</td><td>Everything denied except management and alerts</td><td>Emergency button</td></tr></table></div>
+<p>A rule joins <b>who</b> (program, parent, user, service or container), <b>where</b> (domain, IP range, port) and <b>how long</b> (once, until restart, always).</p>
+<pre><code>[[rule]]
+name   = "API to Postgres"
+who    = { unit = "api.service", exe = "/srv/api/bin/api" }
+where  = { host = "db.internal", port = 5432, proto = "tcp" }
+action = "allow"</code></pre>
+<ul>
+<li><b>Interpreters</b> such as Python, Node and shells never get a blanket "always allow". The rule must include the script, service or parent.</li>
+<li><b>Server rule changes roll back</b> after 5 minutes unless confirmed, so you can't lock yourself out.</li>
+<li><b>Learned rules need review.</b> Learning may have recorded an existing infection, so nothing becomes permanent automatically.</li></ul>
+
+<h3>2. Sensitive data watch</h3>
+<p>Default paths: SSH keys, cloud and Kubernetes credentials, <code>.env</code> files, package registry tokens, browser cookie and password stores, crypto wallets, database files and dumps. Users can add folders.</p>
+<ul><li>Sluice stores the path, size, key <i>names</i> and a keyed fingerprint. It never stores secret values.</li>
+<li>Optional decoy credential files: nothing legitimate should read them, so any read raises an alert.</li></ul>
+
+<h3>3. Incident detection</h3>
+<p>v1 uses explainable rules, not machine learning. Each incident states why it fired.</p>
+<div class="tw"><table><tr><th>Signal</th><th>Response</th></tr>
+<tr><td>Unfamiliar process reads a secret, then it or a child connects to a new destination</td><td>Block and critical alert</td></tr>
+<tr><td>Decoy file read</td><td>Critical alert, offer to isolate</td></tr>
+<tr><td>Package install script reads outside its project and connects out</td><td>Block and critical alert</td></tr>
+<tr><td>Service sends far more than its learned normal</td><td>Alert</td></tr>
+<tr><td>Long, random or very frequent DNS names</td><td>Alert</td></tr>
+<tr><td>Database dump tool runs outside its usual schedule or parent</td><td>Alert</td></tr></table></div>
+
+<h3>4. Exposure report</h3>
+<div class="tw"><table><tr><th>Label</th><th>Evidence needed</th></tr>
+<tr><td><span class="t b">Likely exposed</span></td><td>Process read the item, then sent enough data to an unapproved destination</td></tr>
+<tr><td><span class="t w">Possibly exposed</span></td><td>Process read the item, but the destination was approved, timing is weak, or the volume is ambiguous</td></tr>
+<tr><td><span class="t o">Read, send blocked</span></td><td>Process read the item and every observed send was denied</td></tr></table></div>
+<p>There is no "confirmed" label in v1, because we don't see decrypted content. Each item links to its evidence and a rotation step, such as "revoke this AWS access key". Reports export as HTML and JSON. Gaps in sensor coverage appear at the top of the report.</p>
+
+<h3>5. Alerts</h3>
+<ul>
+<li>Desktop notification, SMTP email, SMS through the user's own provider account, and signed webhooks.</li>
+<li>Critical alerts send immediately. Others are grouped. Repeats of one incident update it rather than sending again.</li>
+<li>Messages contain the machine, program, destination and severity, never file contents or key names.</li>
+<li>If alerts can't be sent, they queue on disk, and the app shows the failed channel.</li>
+<li>The desktop app warns when a paired server stops responding. It can only do so while it is running.</li></ul>
+
+<h2 id="packages">Package checks</h2>
+<p><span class="t w">Planned, not built</span> Many thefts start with a malicious package. Sluice will compare installed packages with public databases and say which package an incident probably came from.</p>
+<div class="tw"><table><tr><th>Source</th><th>What it adds</th></tr>
+<tr><td><a href="https://osv.dev">OSV</a></td><td>Main source. Free, covers npm, PyPI, crates.io, Go, Maven, Linux distros and more, and can be downloaded.</td></tr>
+<tr><td><a href="https://github.com/ossf/malicious-packages">OpenSSF Malicious Packages</a></td><td>Packages built to steal, not just packages with bugs. Published in OSV's format. The best match for Sluice.</td></tr>
+<tr><td><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog">CISA KEV</a></td><td>1,850 vulnerabilities known to be used in real attacks. Used to rank warnings.</td></tr>
+<tr><td><a href="https://www.first.org/epss/">EPSS</a></td><td>Daily score for how likely a vulnerability is to be exploited. Used to rank warnings.</td></tr></table></div>
+<ul><li>Lists are downloaded and matched on the machine, so package names aren't sent anywhere. Sizes on 17 December 2026: npm 225 MB, PyPI 39 MB, crates.io 4 MB. Only the ecosystems in use are fetched.</li>
+<li>A known malicious package raises an alert. An ordinary vulnerability goes in a list, so alerts stay rare.</li>
+<li>No list knows a new attack on its first day. Blocking by behaviour stays the main protection.</li></ul>
+
+<h2 id="ai">AI help</h2>
+<p><span class="t w">Planned, not built</span> Optional and off by default. Users connect their own provider: Anthropic, any OpenAI-compatible service, or a local model through Ollama or llama.cpp. Sluice has no AI account of its own.</p>
+<div class="tw"><table><tr><th>AI may</th><th>AI may not</th></tr>
+<tr><td>Explain an incident in plain language</td><td>Decide whether to block. That stays in the kernel rules, which answer in nanoseconds and work offline.</td></tr>
+<tr><td>Suggest rules from learned destinations</td><td>Approve a destination, change a mode or close an incident. A person confirms every change.</td></tr>
+<tr><td>Rank which incidents to read first</td><td>Hide an incident or lower its severity</td></tr></table></div>
+<ul><li><b>What is sent:</b> program names, destinations, file paths and key names. Never secret values or file contents. Usernames and hostnames are replaced, and the user can see the exact text before the first send.</li>
+<li><b>Hostile input:</b> an attacker chooses program names, paths and domains, so they can contain instructions aimed at the AI. They are sent as marked data, the AI gets no tools, and its answer must fit a fixed format.</li>
+<li><b>Separation:</b> AI calls run in their own process without root. If the provider is down, everything else works as before.</li>
+<li><b>TypeSafe (Jev):</b> a possible extra provider for ranking, since it returns fixed choices with a probability. It is a hosted service that can't write explanations, so it can't be the only provider.</li></ul>
+
+<h2 id="ux">Interface</h2>
+<p>Five areas: <b>Overview</b>, <b>Activity</b>, <b>Incidents</b>, <b>Rules</b>, <b>Machines</b>. The incident screen is the heart of the product. Example data:</p>
+<div class="win" role="img" aria-label="Mockup of an incident screen showing a blocked package script, a timeline and possible exposure">
+<div class="bar"><i></i><i></i><i></i><span>Sluice</span></div><div class="body"><div class="side"><div>Overview</div><div>Activity</div><div class="on">Incidents</div><div>Rules</div><div>Machines</div></div>
+<div class="main"><span class="t b">Critical</span><h4>A package script read your AWS keys and sent data out</h4><p>One connection got through before the second was blocked. Rotate the keys below.</p>
+<div class="ev"><time>14:02:11</time><div><code>npm install</code> started <code>node postinstall.js</code></div><time>14:02:12</time><div>Read <code>~/.aws/credentials</code></div><time>14:02:12</time><div>Sent 4.1 KB to <code>203.0.113.40:443</code>, first time seen</div><time>14:02:13</time><div>Second connection blocked, process tree stopped</div></div>
+<div class="lost"><div><span>AWS profile "default"</span><span class="t b">Likely exposed</span></div><div><span><code>.env</code>, 6 keys</span><span class="t w">Possibly exposed</span></div></div>
+<div class="btns"><span class="p">Start rotating keys</span><span>Isolate this Mac</span><span>Export report</span></div></div></div></div>
+<h3>Starting tokens</h3>
+<div class="sw"><div><i style="background:#f5f7f6"></i>Canvas<br>#F5F7F6</div><div><i style="background:#14211f"></i>Ink<br>#14211F</div><div><i style="background:#0b6e66"></i>Accent<br>#0B6E66</div><div><i style="background:#256b3c"></i>Safe<br>#256B3C</div><div><i style="background:#9a5b00"></i>Suspicious<br>#9A5B00</div><div><i style="background:#ad2b21"></i>Critical<br>#AD2B21</div></div>
+<ul><li>Colour always has a text label beside it. Red is only for critical incidents.</li>
+<li>Connection prompts lead with a plain sentence and a recommendation, then show technical detail.</li>
+<li>Every screen needs designed empty, loading, error and "sensor not working" states.</li>
+<li>Every UI change is rendered to a screenshot and inspected before it counts as done.</li></ul>
+
+<h2 id="budgets">Performance budgets</h2>
+<p>These are targets, not measurements. Release builds are measured on one reference machine per OS.</p>
+<div class="tw"><table><tr><th>Measure</th><th>Target</th></tr>
+<tr><td>App cold start to usable window</td><td>Under 500 ms</td></tr><tr><td>App memory, 10,000 visible-list events</td><td>Under 150 MB</td></tr><tr><td>Tray helper memory</td><td>Under 25 MB</td></tr><tr><td>Agent memory</td><td>Under 50 MB</td></tr><tr><td>Agent CPU when idle</td><td>Under 0.5% of one core</td></tr><tr><td>Added delay for a known connection, p99</td><td>Under 1 ms</td></tr><tr><td>Event log</td><td>30 days or 500 MB, whichever comes first</td></tr></table></div>
+
+<h2 id="milestones">Milestones</h2>
+<p>Each milestone ends on evidence, not a date.</p>
+<div class="tw"><table><tr><th></th><th>Build</th><th>Done when</th></tr>
+<tr><td><b>M0</b><br><span class="t w">In progress</span></td><td>Spikes: eBPF block <span class="t o">Works in VM</span>, GPUI window with 10,000 live rows <span class="t o">Works</span>, macOS filter, WFP block. Apply for Apple entitlement.</td><td>Each spike works on real hardware, or the spec changes</td></tr>
+<tr><td><b>M1</b><br><span class="t w">In progress</span></td><td>Core crates, Linux agent, CLI, email and webhook alerts <span class="t o">Working</span>. Still to do: DNS names, DNS tunnelling and volume alerts, container rules, simulator, packages.</td><td>Linux attack tests pass on Ubuntu and Fedora <span class="t o">Passing on arm64</span></td></tr>
+<tr><td><b>M2</b></td><td>GPUI app and tray on macOS, managing Linux servers over SSH</td><td>A new user can go from install to a reviewed ruleset without help</td></tr>
+<tr><td><b>M3</b></td><td>macOS sensors, signing and notarization</td><td>The same attack tests pass on macOS</td></tr>
+<tr><td><b>M4</b></td><td>Windows sensors and installer; Linux desktop packages</td><td>The same attack tests pass on Windows 11</td></tr>
+<tr><td><b>M5</b></td><td>AI help, package checks, SMS, exposure export, signed updates, outside security review</td><td>No open critical findings; all budgets met</td></tr></table></div>
+<p>Linux comes first because no vendor approval blocks it, and one technology covers both network and files. The app can be built on a Mac against the simulator in the meantime.</p>
+
+<h2 id="m0">M0 results so far</h2>
+<p>Measured 17 December 2026 on an M4 Pro Mac. Linux ran in Docker's VM (kernel 7.0.14, arm64), so other distros and real servers are still untested. Code is in <code>spikes/</code>.</p>
+<div class="tw"><table><tr><th>Question</th><th>Result</th></tr>
+<tr><td>Can Linux block the first send after a secret is read?</td><td><span class="t o">Yes</span> The mark is set in the kernel, so there was no race with the agent: 0 bytes arrived in every blocked test (TCP, IPv6, UDP, Fast Open, child process, hard link, replaced file).</td></tr>
+<tr><td>Do rules survive the agent being killed?</td><td><span class="t o">Yes</span> with pinned eBPF links.</td></tr>
+<tr><td>Cost per connection</td><td><span class="t o">About 70 ns</span> for approved, 130 ns when recorded (273 ns baseline). Target was under 1 ms. Agent used 7 MB.</td></tr>
+<tr><td>Is GPUI smooth with live data?</td><td><span class="t o">Yes</span> Median frame 8.3 ms (120 fps), 99th percentile 8.4 to 12.1 ms, occasional 20 to 93 ms frames.</td></tr>
+<tr><td>App start</td><td><span class="t w">Mixed</span> 152 to 183 ms to first frame once run before. The very first launch after building took 1.8 s; the cause is unconfirmed.</td></tr>
+<tr><td>App memory</td><td><span class="t w">Over budget</span> About 97 MB resident, but macOS counts 166 to 174 MB including graphics buffers. The target is 150 MB.</td></tr></table></div>
+<h3>What changed because of it</h3>
+<ul><li>The kernel program is written in C and loaded from Rust. C supports CO-RE, so one build can adapt to different kernels.</li>
+<li>GPUI 0.3 needs Rust 1.100 or newer. The version is pinned in the project.</li>
+<li>Event delivery needs priorities: in a flood of 1,000,000 connections, the simple agent received only about a third of the events. Blocking isn't affected by lost events.</li></ul>
+
+<h2 id="m1">M1 results so far</h2>
+<p>Measured 17 December 2026 in arm64 virtual machines on an M4 Pro Mac. x86 servers are still untested. Each system ran the same 59 checks.</p>
+<div class="tw"><table><tr><th>System</th><th>Kernel</th><th>Disk</th><th>BPF LSM by default</th><th>Result</th></tr>
+<tr><td>Fedora 45, SELinux enforcing</td><td>7.2</td><td>btrfs</td><td>On</td><td><span class="t o">59 of 59</span></td></tr>
+<tr><td>Debian 13</td><td>6.12</td><td>ext4</td><td>On</td><td><span class="t o">59 of 59</span></td></tr>
+<tr><td>Ubuntu 24.04</td><td>6.8</td><td>ext4</td><td>Off, uses the fallback</td><td><span class="t o">59 of 59</span></td></tr></table></div>
+<ul><li><b>Cost:</b> 130 to 253 ns per approved connection, 192 to 284 ns per file open, 21 to 55 ns per file write. The agent used 19 to 26 MB and 0.2 to 0.3% CPU when idle.</li>
+<li><b>Installed as a service</b> on Debian 13 guarding the whole machine: new SSH sessions worked in Enforce mode, undo worked, and protection returned after a reboot.</li>
+<li><b>Ubuntu:</b> adding <code>bpf</code> to the kernel's <code>lsm=</code> boot option gives instant refusals instead of the fallback.</li></ul>
+
+<h2 id="decisions">Decisions</h2>
+<div class="tw"><table><tr><th>Question</th><th>Decision</th><th>Status</th></tr>
+<tr><td>Open source or closed?</td><td>Open source, Apache-2.0, with GPL-2.0 for the Linux kernel programs.</td><td><span class="t o">Decided</span> 17 Dec 2026</td></tr>
+<tr><td>AI features</td><td>Optional. Users connect their own provider or a local model.</td><td><span class="t o">Decided</span> 17 Dec 2026</td></tr>
+<tr><td>Who sends SMS and email?</td><td>Users connect their own providers. No hosted relay in v1.</td><td><span class="t o">Decided</span> 17 Dec 2026</td></tr>
+<tr><td>Apple Developer account</td><td>Company account. A Developer ID certificate and the Endpoint Security entitlement are still needed.</td><td><span class="t o">Decided</span> 17 Dec 2026</td></tr>
+<tr><td>Final name</td><td>Run a trademark check. The <code>sluice</code> crate name is already taken.</td><td><span class="t w">Open</span> before first public release</td></tr></table></div>
+
+<h2 id="sources">Sources</h2>
+<p class="meta">Checked 17 December 2026: <a href="https://www.infoq.com/news/2026/11/discord-rust-rewrite-gpui-zed/">Discord and GPUI</a>, <a href="https://crates.io/crates/gpui">GPUI 0.3</a>, <a href="https://github.com/longbridge/gpui-kit">gpui-component</a>, <a href="https://learn.microsoft.com/en-us/windows/win32/fwp/application-layer-enforcement--ale-">WFP application filtering</a>, <a href="https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.endpoint-security.client">Endpoint Security entitlement</a>, <a href="https://developer.apple.com/documentation/networkextension/content-filter-providers">macOS content filters</a>. Platform behaviour without a link is engineering knowledge to be proved in M0.</p>
+</main></div></body></html>
