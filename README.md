@@ -11,7 +11,10 @@ Status: the Linux agent and the desktop app work in tests but are early. Don't r
 
 ## Linux agent
 
-Needs root, cgroup v2, a kernel with BTF, and glibc 2.36 or newer (Debian 12, Ubuntu 24.04, Fedora 37 or later). Only tested on arm64 so far.
+Needs root, cgroup v2, a kernel with BTF, and glibc 2.34 or newer.
+
+- **x86:** Linux 5.15 or newer. The attack tests pass on Ubuntu 22.04 and 26.04, and on Debian 12.
+- **Arm:** Linux 6.4 or newer, or RHEL 9 and its rebuilds. Ubuntu 22.04 needs its 6.8 kernel (`linux-image-generic-hwe-22.04`), and Debian 12's own kernel is too old. The attack tests pass on Ubuntu 22.04 and 24.04, Debian 13, Fedora 45 and AlmaLinux 9.
 
 ```sh
 packaging/linux/build.sh                          # makes dist/*.deb and dist/*.rpm; needs Docker
@@ -42,13 +45,16 @@ Stopping the agent doesn't stop protection: the last rules stay active in the ke
 
 ## Desktop app
 
-Manages servers that run the agent, through your own SSH access. macOS only so far, and not signed for other Macs yet.
+Manages servers that run the agent, through your own SSH access. On Linux it also manages the agent on the same computer. Not signed for other Macs yet.
 
 ```sh
-packaging/macos/bundle.sh && open dist/Sluice.app
+packaging/macos/bundle.sh && open dist/Sluice.app     # macOS
+packaging/linux/build.sh desktop                      # Linux: dist/desktop/*.deb and *.rpm, built in Docker
 ```
 
-Closing the window hides it, and Sluice stays in the menu bar so alerts keep arriving. Quit from that icon.
+On macOS, closing the window hides it, and Sluice stays in the menu bar so alerts keep arriving. Quit from that icon. On Linux there is no tray icon yet, so closing the window quits the app and its popups stop. The agent keeps protecting the computer, and email and webhook alerts still arrive.
+
+The Linux app needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later), on Wayland or X11. The local agent stays locked until you enter an administrator's password, each time the app starts.
 
 The Machines page shows how to let an account on the server use Sluice without giving it root.
 
@@ -61,7 +67,7 @@ cd app && SLUICE_SOCKET=/tmp/sluice.sock cargo run
 
 ## Development
 
-`./dev.sh sh tests/run.sh` runs everything in Docker. `tests/distros.sh` repeats the attack tests on real distro kernels and runs the installed services.
+`./dev.sh sh tests/run.sh` runs everything in Docker. `tests/repo.sh` checks signed package repositories with a throwaway key. `tests/distros.sh` repeats the attack tests on real distro kernels and runs the installed services and the desktop app.
 
 ## Licence
 

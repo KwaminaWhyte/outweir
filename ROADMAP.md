@@ -1,15 +1,15 @@
 # Roadmap
 
-**About 49% of v1 is done.** The Linux agent alone is about 70% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
+**About 52% of v1 is done.** The Linux agent alone is about 73% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
 
 | Milestone | Share of v1 | Done |
 |---|---|---|
 | M0 Prove the risky parts | 10% | 50% |
-| M1 Linux agent | 25% | 88% |
-| M2 Desktop app | 20% | 80% |
+| M1 Linux agent | 25% | 91% |
+| M2 Desktop app | 20% | 85% |
 | M3 macOS protection | 15% | 0% |
-| M4 Windows protection | 15% | 0% |
-| M5 AI help, package checks and release | 15% | 40% |
+| M4 Windows protection | 15% | 5% |
+| M5 AI help, package checks and release | 15% | 43% |
 
 A milestone is done when its evidence exists, not on a date. Details are in the [specification](docs/spec-v1.html).
 
@@ -17,7 +17,8 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Linux: block the first send after a secret is read
 - [x] GPUI: smooth with 10,000 live rows
 - [x] GPUI: memory under the 150 MB target (the real app uses 56 MB)
-- [ ] macOS: network filter prototype
+- [x] macOS: measure what can be seen without Apple's permission (`spikes/macos-watch`): programs and addresses, but no blocking, and short connections are missed
+- [ ] macOS: network filter prototype (needs the certificate below to load)
 - [ ] macOS: Developer ID certificate and Endpoint Security entitlement from Apple
 - [ ] Windows: WFP blocking prototype (needs a Windows 11 machine)
 
@@ -38,10 +39,12 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] List secret files that nothing watches, and never suggest allowing a place data was stolen to
 - [ ] Rules for Kubernetes pods
 - [x] Attack tests pass on x86 (Ubuntu 26.04, kernel 7.0), with and without BPF LSM
-- [ ] Attack tests pass on older kernels
+- [ ] Attack tests pass on RHEL 9 on x86, and on older Arm kernels than 6.4
+- [x] Attack tests pass on older kernels: 5.15 and 6.1 on x86, and RHEL 9's 5.14 on Arm
 - [x] Simulator, for building the app without a Linux machine
 - [x] deb and rpm packages
-- [ ] Signed package repositories
+- [x] Make signed apt and dnf repositories (`packaging/linux/repo.sh`); altered, expired and wrongly signed ones are refused
+- [ ] Publish them (needs a release key and a web address)
 
 ## M2 Desktop app
 - [x] GPUI app on macOS: overview, incidents, review, rules, machines
@@ -51,7 +54,8 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Menu bar icon (macOS only)
 - [x] Popup notifications, with buttons
 - [x] "Ask" mode: a new destination is blocked, and you allow it or keep it blocked from the popup or the app
-- [ ] Linux build of the app
+- [x] Linux build of the app, which unlocks this computer's agent with an administrator's password
+- [ ] Tray icon on Linux, so popups keep arriving after the window is closed
 
 ## M3 macOS protection
 - [ ] Network and file sensors
@@ -59,7 +63,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 
 ## M4 Windows protection
 - [ ] Network and file sensors, installer
-- [ ] Linux desktop packages
+- [x] Linux desktop packages (deb and rpm)
 
 ## M5 AI help, package checks and release
 - [x] Package checks: warn about known malicious or vulnerable packages, using [OSV](https://osv.dev)
@@ -67,7 +71,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Say which package an incident probably came from (npm, Python, Ruby, Rust)
 - [x] Check installed system packages on Debian, Ubuntu, RHEL, AlmaLinux and Rocky Linux
 - [ ] Check installed system packages on Fedora, which the public lists leave out
-- [ ] SMS through the user's own provider
+- [x] SMS through the user's own Twilio account, with a daily limit
 - [x] Incident export
 - [ ] Signed updates
 - [ ] Outside security review

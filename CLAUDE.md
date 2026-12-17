@@ -13,8 +13,9 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 
 ## Verify
 - `./dev.sh sh tests/run.sh`: format, lint, unit tests, then the attack tests with and without BPF LSM. Docker must be running.
-- `tests/distros.sh`: the same attack tests on real Ubuntu, Fedora and Debian kernels. Run after changing `crates/sensor-linux` or `packaging`. Also installs the real packages (`tests/service.sh`) and tests with real Docker (`tests/containers.sh`).
-- App, after changing `app/` or a shared crate: `cd app && cargo fmt --check && cargo clippy --all-targets -- -D warnings && SLUICE_SHOTS=/some/folder cargo test`. The tests draw every page offscreen; look at the pictures. `app/` is its own workspace.
+- `tests/distros.sh`: the same attack tests on real Ubuntu, Fedora and Debian kernels. Run after changing `crates/sensor-linux` or `packaging`. Also installs the real packages (`tests/service.sh`) tests with real Docker (`tests/containers.sh`) and uses the real desktop app (`tests/desktop.sh`).
+- `tests/repo.sh`: run after changing `packaging/linux/repo.sh`. Needs packages in `dist/`.
+- App, after changing `app/` or a shared crate: `cd app && cargo fmt --check && cargo clippy --all-targets -- -D warnings && SLUICE_SHOTS=/some/folder cargo test`. The tests draw every page offscreen; look at the pictures. `app/` is its own workspace. For Linux, run the same through `APP=1 ./dev.sh`.
 
 ## Gotchas
 - GPUI 0.3 needs Rust 1.100+; `rust-toolchain.toml` pins it. Build with `runtime_shaders` so Xcode's Metal Toolchain isn't needed.
@@ -23,9 +24,12 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - App tests must not read the real home folder: `machines.rs` returns none under `cfg!(test)`.
 - Never take full-screen captures to check the app: they show whatever the owner has open. Use the offscreen pictures, and ask before opening the app on their screen.
 - To see a popup, capture only the notification window. Its owner is named in the Mac's language: "Notification Centre" in UK English.
+- On Linux, GPUI shows no window and reports no error unless its `wayland` and `x11` features are on. The offscreen tests pass either way, so `tests/desktop.sh` runs the real app.
+- Every `Job` sent to `link.rs` needs a `News::Did` back, or the app's buttons stay off.
 - A GPUI app owns a hidden helper window. Pick the window by size when taking screenshots.
 - Never use `stat` for a file's kernel identity; it differs on btrfs and overlayfs. Use `Sensor::identify`.
 - Data can move without `read` and `write`: `splice` skips the LSM hooks for pipes and sockets, and Ubuntu 26.04's `cat` uses it. Test every way to move data, not only the usual one.
+- Old kernels take other paths. Before 6.5, `sendfile` and `splice` skip the send hook, and verifiers on 5.15 and 6.1 refuse code that newer ones accept. After changing the kernel program, also test 5.15 or 6.1 on x86: build with `PLATFORM=linux/amd64 ./dev.sh`, and run `tests/attack.py` in a VM from `limactl start --arch x86_64 --vm-type qemu template:ubuntu-22.04`.
 - A UDP `connect` sends nothing; C libraries use it to choose addresses. Never refuse it, judge the send.
 - The agent needs the host's PID namespace. In containers, pass `--pid=host`.
 - `raw.rs` and `sluice.bpf.c` share struct layouts. Change both together.

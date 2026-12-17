@@ -114,7 +114,7 @@ xtask/             single verification command</code></pre>
 <tr><td><b>Program identity</b></td><td>Path, hash, package, systemd unit, container</td><td>Team ID and signing ID</td><td>Publisher signature and path</td></tr>
 <tr><td><b>If the agent stops</b></td><td>Pinned eBPF keeps the last rules</td><td>To confirm in spike</td><td>Persistent WFP filters keep the last rules</td></tr>
 <tr><td><b>External gate</b></td><td>None</td><td>Apple must grant the Endpoint Security entitlement; user must grant Full Disk Access</td><td>Code signing certificate; no kernel driver in v1</td></tr>
-<tr><td><b>Initial target</b></td><td>Ubuntu 22.04+, Debian 12+, Fedora, RHEL 9, Arch; cgroup v2 and BTF needed</td><td>macOS 14+, Apple silicon first</td><td>Windows 11, x64 first</td></tr></table></div>
+<tr><td><b>Initial target</b></td><td>Ubuntu 22.04+, Debian 12+, Fedora, RHEL 9, Arch; cgroup v2 and BTF needed. On Arm, Linux 6.4+ or RHEL 9.</td><td>macOS 14+, Apple silicon first</td><td>Windows 11, x64 first</td></tr></table></div>
 <ul>
 <li><b>Linux kernel code:</b> a small C program, loaded and controlled from Rust.</li>
 <li><b>macOS language:</b> a thin Swift shell for the system extension, calling Rust for all decisions. The app stays Rust.</li>
@@ -167,6 +167,7 @@ action = "allow"</code></pre>
 <li>Desktop notification, SMTP email, SMS through the user's own provider account, and signed webhooks.</li>
 <li>Critical alerts send immediately. Others are grouped. Repeats of one incident update it rather than sending again.</li>
 <li>Messages contain the machine, program, its service or container, destination and severity, never file contents or key names.</li>
+<li>Texts go through Twilio or a service with the same API. They cover critical incidents only, stop at 10 a day, and say so in the last one. They name the machine and what happened, but no program, package or destination: texts aren't encrypted, and phones turn names into links.</li>
 <li>If alerts can't be sent, they queue on disk, and the app shows the failed channel.</li>
 <li>The desktop app warns when a paired server stops responding. It can only do so while it is running.</li></ul>
 
@@ -218,9 +219,9 @@ action = "allow"</code></pre>
 <div class="tw"><table><tr><th></th><th>Build</th><th>Done when</th></tr>
 <tr><td><b>M0</b><br><span class="t w">In progress</span></td><td>Spikes: eBPF block <span class="t o">Works in VM</span>, GPUI window with 10,000 live rows <span class="t o">Works</span>, macOS filter, WFP block. Apply for Apple entitlement.</td><td>Each spike works on real hardware, or the spec changes</td></tr>
 <tr><td><b>M1</b><br><span class="t w">In progress</span></td><td>Core crates, Linux agent, CLI, email and webhook alerts <span class="t o">Working</span>. Names, DNS tunnelling, upload volume and container rules <span class="t o">Working</span>. deb and rpm packages build and install. Still to do: simulator, Kubernetes, x86 testing.</td><td>Linux attack tests pass on Ubuntu and Fedora <span class="t o">Passing on arm64</span></td></tr>
-<tr><td><b>M2</b></td><td>GPUI app and tray on macOS, managing Linux servers over SSH</td><td>A new user can go from install to a reviewed ruleset without help</td></tr>
+<tr><td><b>M2</b></td><td>GPUI app and tray on macOS, and the app on Linux, managing Linux servers over SSH <span class="t o">Working</span>. Still to do: tray on Linux.</td><td>A new user can go from install to a reviewed ruleset without help</td></tr>
 <tr><td><b>M3</b></td><td>macOS sensors, signing and notarization</td><td>The same attack tests pass on macOS</td></tr>
-<tr><td><b>M4</b></td><td>Windows sensors and installer; Linux desktop packages</td><td>The same attack tests pass on Windows 11</td></tr>
+<tr><td><b>M4</b></td><td>Windows sensors and installer; Linux desktop packages <span class="t o">Working</span></td><td>The same attack tests pass on Windows 11</td></tr>
 <tr><td><b>M5</b></td><td>AI help, package checks, SMS, exposure export, signed updates, outside security review</td><td>No open critical findings; all budgets met</td></tr></table></div>
 <p>Linux comes first because no vendor approval blocks it, and one technology covers both network and files. The app can be built on a Mac against the simulator in the meantime.</p>
 
@@ -232,6 +233,7 @@ action = "allow"</code></pre>
 <tr><td>Cost per connection</td><td><span class="t o">About 70 ns</span> for approved, 130 ns when recorded (273 ns baseline) in the first prototype. The agent now adds about 275 ns, because it also tracks names and upload volume. Target was under 1 ms. Agent uses about 26 MB.</td></tr>
 <tr><td>Is GPUI smooth with live data?</td><td><span class="t o">Yes</span> Median frame 8.3 ms (120 fps), 99th percentile 8.4 to 12.1 ms, occasional 20 to 93 ms frames.</td></tr>
 <tr><td>App start</td><td><span class="t w">Mixed</span> 152 to 183 ms to first frame once run before. The very first launch after building took 1.8 s; the cause is unconfirmed.</td></tr>
+<tr><td>Can macOS connections be watched without Apple's permission?</td><td><span class="t w">Partly</span> Reading every process's sockets needs no permission for your own programs and names the right program, but it can't block. About 190 of 690 processes, those of other accounts, can't be read. Looking every 100 ms noticed 40 of 40 connections open for 300 ms, 10 of 40 open for 20 ms and none that closed at once, for about 5% of one core. Looking every 10 ms still missed 39 of 40 that closed at once. So protection needs the Network Extension.</td></tr>
 <tr><td>App memory</td><td><span class="t w">Over budget</span> About 97 MB resident, but macOS counts 166 to 174 MB including graphics buffers. The target is 150 MB.</td></tr></table></div>
 <h3>What changed because of it</h3>
 <ul><li>The kernel program is written in C and loaded from Rust. C supports CO-RE, so one build can adapt to different kernels.</li>
@@ -239,11 +241,18 @@ action = "allow"</code></pre>
 <li>Event delivery needs priorities: in a flood of 1,000,000 connections, the simple agent received only about a third of the events. Blocking isn't affected by lost events.</li></ul>
 
 <h2 id="m1">M1 results so far</h2>
-<p>Measured 17 December 2026 in arm64 virtual machines on an M4 Pro Mac. x86 servers are still untested. Each system ran the same 59 checks.</p>
+<p>Measured 17 December 2026 in arm64 virtual machines on an M4 Pro Mac. x86 has been tested in emulation only. Each system ran the same 59 checks.</p>
 <div class="tw"><table><tr><th>System</th><th>Kernel</th><th>Disk</th><th>BPF LSM by default</th><th>Result</th></tr>
 <tr><td>Fedora 45, SELinux enforcing</td><td>7.2</td><td>btrfs</td><td>On</td><td><span class="t o">59 of 59</span></td></tr>
 <tr><td>Debian 13</td><td>6.12</td><td>ext4</td><td>On</td><td><span class="t o">59 of 59</span></td></tr>
 <tr><td>Ubuntu 24.04</td><td>6.8</td><td>ext4</td><td>Off, uses the fallback</td><td><span class="t o">59 of 59</span></td></tr></table></div>
+<p>Later the same day, older kernels passed all 150 checks, except where noted:</p>
+<div class="tw"><table><tr><th>System</th><th>Kernel</th><th>Processor</th><th>Result</th></tr>
+<tr><td>Ubuntu 22.04</td><td>5.15</td><td>x86, emulated</td><td><span class="t o">150 of 150</span></td></tr>
+<tr><td>Debian 12</td><td>6.1</td><td>x86, emulated</td><td><span class="t o">150 of 150</span></td></tr>
+<tr><td>AlmaLinux 9</td><td>5.14, with Red Hat's changes</td><td>Arm</td><td><span class="t o">150 of 150</span></td></tr>
+<tr><td>Ubuntu 22.04 with its update kernel</td><td>6.8</td><td>Arm</td><td><span class="t o">148 of 148</span> before the two SMS checks were added</td></tr>
+<tr><td>Ubuntu 22.04, Debian 12</td><td>5.15, 6.1</td><td>Arm</td><td><span class="t w">Not supported</span> Arm gained the needed hooks in about 6.4</td></tr></table></div>
 <ul><li><b>Cost:</b> 130 to 253 ns per approved connection, 192 to 284 ns per file open, 21 to 55 ns per file write. The agent used 19 to 26 MB and 0.2 to 0.3% CPU when idle.</li>
 <li><b>Installed as a service</b> on Debian 13 guarding the whole machine: new SSH sessions worked in Enforce mode, undo worked, and protection returned after a reboot.</li>
 <li><b>Ubuntu:</b> adding <code>bpf</code> to the kernel's <code>lsm=</code> boot option gives instant refusals instead of the fallback.</li></ul>
