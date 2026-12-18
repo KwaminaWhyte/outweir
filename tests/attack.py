@@ -429,6 +429,57 @@ f=open('{T}/drop3','w+b')
 if os.fork()==0:
     open('{T}/drop3','wb').write(open('{SECRET}','rb').read()[:64]); os._exit(0)
 os.wait(); d=f.read(); print(len(d),flush=True); {send(BAD)}""")
+def reach(write, before="0", read=True):
+    """A helper's memory is written by another program: no file, pipe or mapping carries the secret."""
+    secret = f"open('{SECRET}','rb').read()[:64]" if read else "b'hello'"
+    return f"""
+import ctypes
+libc=ctypes.CDLL(None,use_errno=True); buf=ctypes.create_string_buffer(64); me=os.getpid()
+class V(ctypes.Structure): _fields_=[('base',ctypes.c_void_p),('len',ctypes.c_size_t)]
+if os.fork()==0:
+    exec({before!r}); d={secret}; src=ctypes.create_string_buffer(d,64)
+    {write}
+    os._exit(0)
+os.wait(); d=buf.raw.rstrip(b'\\0'); print(len(d),flush=True); {send(BAD)}"""
+
+
+VM = "l=V(ctypes.addressof(src),64); r=V(ctypes.addressof(buf),64); assert libc.process_vm_writev(me,ctypes.byref(l),1,ctypes.byref(r),1,0)==64"
+followed("memory: written into another program with process_vm_writev", reach(VM))
+followed("memory: written through /proc/PID/mem, opened before the secret was read", reach("f.seek(ctypes.addressof(buf)); f.write(d)", "f=open(f'/proc/{me}/mem','r+b',buffering=0)"))
+POKE = f"""libc.ptrace.argtypes=[ctypes.c_long,ctypes.c_long,ctypes.c_void_p,ctypes.c_void_p]
+d=open('{SECRET}','rb').read()[:8]
+assert libc.ptrace(5,pid,addr,int.from_bytes(d,'little'))==0
+libc.ptrace(17,pid,0,0); os.waitpid(pid,0)"""
+followed("memory: a debugger writes the secret into the program it started", f"""
+import ctypes
+libc=ctypes.CDLL(None,use_errno=True); buf=ctypes.create_string_buffer(64); addr=ctypes.addressof(buf)
+pid=os.fork()
+if pid==0:
+    libc.ptrace(0,0,0,0); os.kill(os.getpid(),19)
+    d=buf.raw.rstrip(b'\\0'); print(len(d),flush=True); {send(BAD)}
+    os._exit(0)
+os.waitpid(pid,2)
+{POKE}""")
+HELPER = f"import ctypes,os,socket\nb=ctypes.create_string_buffer(64); open('{T}/addr','w').write(str(ctypes.addressof(b))); os.kill(os.getpid(),19)\nd=b.raw.rstrip(b'\\0'); print(len(d),flush=True); " + send(BAD)
+followed("memory: and into one that became a new program since", f"""
+import ctypes
+libc=ctypes.CDLL(None,use_errno=True)
+pid=os.fork()
+if pid==0:
+    libc.ptrace(0,0,0,0); os.execv(sys.executable,[sys.executable,'-c',{HELPER!r}])
+os.waitpid(pid,0); libc.ptrace(7,pid,0,0); os.waitpid(pid,2); addr=int(open('{T}/addr').read())
+{POKE}""")
+nothing_leaves("memory: reading a marked program's memory", f"""
+import ctypes
+libc=ctypes.CDLL(None,use_errno=True); buf=ctypes.create_string_buffer(64); r,w=os.pipe()
+class V(ctypes.Structure): _fields_=[('base',ctypes.c_void_p),('len',ctypes.c_size_t)]
+pid=os.fork()
+if pid==0:
+    buf.value=open('{SECRET}','rb').read()[:60]; os.close(w); time.sleep(1.5); os._exit(0)
+os.close(r); time.sleep(.5); out=ctypes.create_string_buffer(64)
+l=V(ctypes.addressof(out),64); f=V(ctypes.addressof(buf),64); assert libc.process_vm_readv(pid,ctypes.byref(l),1,ctypes.byref(f),1,0)==64
+assert out.value; {send(BAD)}""")
+arrives("memory: a debugger of a clean program is free", BAD, reach(VM, read=False))
 open(f"{T}/app.log", "w").close()
 tail = spawn(code(f"f=open('{T}/app.log'); print('up',flush=True); time.sleep(1.5); f.read()\n" + send(BAD), unit="/system.slice"), stdout=subprocess.PIPE, text=True)
 tail.stdout.readline()

@@ -225,14 +225,14 @@ impl Sensor {
         ] {
             self.fentry(name, hook, &btf).map_err(explain)?;
         }
-        let p: &mut FExit = self.bpf.program_mut("on_map_anonymous").context("on_map_anonymous")?.try_into()?;
-        let done = p
-            .load("shmem_zero_setup", &btf)
-            .and_then(|()| p.attach())
-            .and_then(|id| p.take_link(id));
-        match done {
-            Ok(link) => pin(link.into(), &self.links, "on_map_anonymous")?,
-            Err(e) => eprintln!("memory shared between a parent and its children is not followed on this kernel: {e}"),
+        if let Err(e) = self.fexit("on_map_anonymous", "shmem_zero_setup", &btf) {
+            eprintln!("memory shared between a parent and its children is not followed on this kernel: {e:#}");
+        }
+        for (name, hook) in [
+            ("on_attach", "security_ptrace_access_check"),
+            ("on_traceme", "security_ptrace_traceme"),
+        ] {
+            self.fexit(name, hook, &btf).map_err(explain)?;
         }
         // Gone since Linux 6.5, where the usual hook sees these sends.
         for (name, hook) in [("on_pages", "inet_sendpage"), ("on_local_pages", "unix_stream_sendpage")] {
@@ -270,6 +270,13 @@ impl Sensor {
 
     fn fentry(&mut self, name: &'static str, hook: &str, btf: &Btf) -> Result<()> {
         let p: &mut FEntry = self.bpf.program_mut(name).context(name)?.try_into()?;
+        p.load(hook, btf).with_context(|| format!("loading {name}"))?;
+        let id = p.attach().with_context(|| format!("attaching {name}"))?;
+        pin(p.take_link(id)?.into(), &self.links, name)
+    }
+
+    fn fexit(&mut self, name: &'static str, hook: &str, btf: &Btf) -> Result<()> {
+        let p: &mut FExit = self.bpf.program_mut(name).context(name)?.try_into()?;
         p.load(hook, btf).with_context(|| format!("loading {name}"))?;
         let id = p.attach().with_context(|| format!("attaching {name}"))?;
         pin(p.take_link(id)?.into(), &self.links, name)

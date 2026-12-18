@@ -163,8 +163,7 @@ SEC("tp_btf/sched_process_exec") int BPF_PROG(on_exec, struct task_struct *task,
         len = TEXT_LEN - 1;
     bpf_probe_read_user(p->args, len & (TEXT_LEN - 1), (void *)start);
     bpf_map_update_elem(&PROCS, &pid, p, BPF_ANY);
-    // A new program starts with none of the old one's memory.
-    bpf_map_delete_elem(&SHARED, &pid);
+    forget_mappings(pid);
     return 0;
 }
 

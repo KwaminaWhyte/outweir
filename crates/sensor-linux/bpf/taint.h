@@ -101,6 +101,7 @@ static __always_inline __u32 session(void)
 // Not `static`, so the kernel checks each once and not again at every call. Kernels before 5.17 need them to return a number.
 __noinline int share(__u32 pid, __u64 taint);
 __noinline __u64 mapped_taint(__u32 pid);
+__noinline int forget_mappings(__u32 pid);
 
 static __always_inline int near(__u64 cgroup, __u32 sid)
 {

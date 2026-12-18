@@ -35,6 +35,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Follow secrets through pipes and local sockets within one session or service, including `splice`, `tee` and `vmsplice`
 - [x] Follow secrets through local network connections: loopback and the machine's own addresses, TCP and UDP
 - [x] Follow secrets through shared memory: mapped files, POSIX and System V shared memory, `memfd_create`, and memory shared with children
+- [x] Follow secrets written straight into another program's memory: debuggers (`ptrace`), `process_vm_writev` and `/proc/PID/mem`
 - [x] Rules for Docker and Podman containers, by name
 - [x] Show which service or container a program ran in, and suggest rules for it
 - [x] List secret files that nothing watches, and never suggest allowing a place data was stolen to

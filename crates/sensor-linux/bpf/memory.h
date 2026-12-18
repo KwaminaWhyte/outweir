@@ -9,6 +9,9 @@
 #define OVER (1U << 16)
 #define OVER_WRITER (1U << 17)
 #define EVERYONE 2
+#define PTRACE_MODE_ATTACH 2
+// Not a device number: names two processes, one of which may write the other's memory.
+#define LINK_DEV (1ULL << 63)
 // Kernels before 6.2 refuse a loop unless it ends in a jump back, which the compiler doesn't promise. Written out
 // sixteen times there is no loop.
 #define UNROLLED _Pragma("clang loop unroll(full)")
@@ -107,22 +110,20 @@ __noinline __u64 mapped_taint(__u32 pid)
     return taint ? mark(pid, taint) : 0;
 }
 
-// Remembers that this process mapped a file, and judges it at once: the secret may already be there.
-__noinline int note(__u64 ino, __u64 dev, __u32 writable)
+// Adds to what a process shares. Returns the slot, or SLOTS when there are too many to list.
+__noinline int remember(__u32 pid, __u64 ino, __u64 dev, __u32 writable)
 {
-    __u32 pid = tgid(), zero = 0, at = SLOTS;
-    if (is_agent(pid))
-        return 0;
+    __u32 zero = 0, at = SLOTS;
     struct shared *s = bpf_map_lookup_elem(&SHARED, &pid);
     if (!s) {
         struct shared *blank = bpf_map_lookup_elem(&SHARED_SCRATCH, &zero);
         if (!blank)
-            return 0;
+            return SLOTS;
         __builtin_memset(blank, 0, sizeof(*blank));
         bpf_map_update_elem(&SHARED, &pid, blank, BPF_NOEXIST);
         s = bpf_map_lookup_elem(&SHARED, &pid);
         if (!s)
-            return 0;
+            return SLOTS;
     }
     UNROLLED
     for (__u32 i = 0; i < SLOTS; i++) {
@@ -142,6 +143,16 @@ __noinline int note(__u64 ino, __u64 dev, __u32 writable)
     else if (writable)
         s->flags |= 1U << at;
     s->seen = 0;
+    return at;
+}
+
+// Remembers that this process mapped a file, and judges it at once: the secret may already be there.
+static __noinline int note(__u64 ino, __u64 dev, __u32 writable)
+{
+    __u32 pid = tgid();
+    if (is_agent(pid))
+        return 0;
+    __u32 at = remember(pid, ino, dev, writable);
     __u64 taint = taint_now(pid);
     if (taint && writable) {
         struct file_id id = { .ino = ino, .dev = dev };
@@ -185,4 +196,53 @@ SEC("fexit/shmem_zero_setup") int BPF_PROG(on_map_anonymous, struct vm_area_stru
         return 0;
     file_id(file, &id);
     return note(id.ino, id.dev, 1);
+}
+
+// A process that may read and write another's memory: a debugger, `process_vm_writev`, or `/proc/PID/mem`. The right
+// is asked for once and used later, so the two are joined like processes that share memory, whichever is marked first.
+static __always_inline int join(struct task_struct *task)
+{
+    __u32 me = tgid(), other = BPF_CORE_READ(task, tgid);
+    if (!other || other == me || is_agent(me))
+        return 0;
+    struct file_id id = { .ino = me < other ? (__u64)other << 32 | me : (__u64)me << 32 | other, .dev = LINK_DEV };
+    __u64 theirs = taint_of(other);
+    remember(other, id.ino, id.dev, 1);
+    // Whoever may read a marked process's memory has the secret.
+    if (theirs && !taint_of(me))
+        tell_as(&id, theirs, 1);
+    return note(id.ino, id.dev, 1);
+}
+
+SEC("fexit/security_ptrace_access_check") int BPF_PROG(on_attach, struct task_struct *child, unsigned int mode, int ret)
+{
+    // Looking at a process, as `ps` does, asks for less than this.
+    return ret || !(mode & PTRACE_MODE_ATTACH) ? 0 : join(child);
+}
+
+SEC("fexit/security_ptrace_traceme") int BPF_PROG(on_traceme, struct task_struct *parent, int ret)
+{
+    return ret ? 0 : join(parent);
+}
+
+// A new program has none of the old one's memory, but whoever was debugging it still is.
+__noinline int forget_mappings(__u32 pid)
+{
+    struct shared *s = bpf_map_lookup_elem(&SHARED, &pid);
+    __u32 kept = 0;
+    if (!s)
+        return 0;
+    UNROLLED
+    for (__u32 i = 0; i < SLOTS; i++) {
+        if (i < s->used && s->file[i].dev == LINK_DEV) {
+            s->file[kept & (SLOTS - 1)] = s->file[i];
+            kept++;
+        }
+    }
+    s->used = kept;
+    s->flags = (1U << kept) - 1;
+    s->seen = 0;
+    if (!kept)
+        bpf_map_delete_elem(&SHARED, &pid);
+    return 0;
 }
