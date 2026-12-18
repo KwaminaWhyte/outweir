@@ -67,14 +67,6 @@ static __always_inline void tell_wide(__u32 pid, __u64 taint, __u32 reach)
         __sync_fetch_and_add(n, 1);
 }
 
-// Also as a copied file, for a process that opens it later and reads it the usual way.
-static __always_inline long tell_file(const struct file_id *id, __u64 taint)
-{
-    struct copy c = { .taint = taint, .ns = bpf_ktime_get_ns() };
-    bpf_map_update_elem(&COPIES, id, &c, BPF_ANY);
-    return tell_as(id, taint, 1);
-}
-
 // This process has just been marked: so is all the memory it can write.
 __noinline int share(__u32 pid, __u64 taint)
 {
@@ -87,7 +79,7 @@ __noinline int share(__u32 pid, __u64 taint)
         if (!(s->flags & (1U << i)))
             continue;
         struct file_id id = s->file[i];
-        failed |= tell_file(&id, taint);
+        failed |= copied(&id, taint, 1);
     }
     tell_wide(pid, taint, failed || s->flags & OVER_WRITER ? EVERYONE : 1);
     return 0;
@@ -153,7 +145,7 @@ __noinline int note(__u64 ino, __u64 dev, __u32 writable)
     __u64 taint = taint_now(pid);
     if (taint && writable) {
         struct file_id id = { .ino = ino, .dev = dev };
-        tell_file(&id, taint);
+        copied(&id, taint, 1);
         tell_wide(pid, taint, at == SLOTS ? EVERYONE : 1);
     }
     return 0;

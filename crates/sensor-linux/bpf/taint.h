@@ -163,6 +163,17 @@ static __always_inline long tell_as(const struct file_id *id, __u64 taint, __u32
 
 static __always_inline void tell(const struct file_id *id, __u64 taint) { tell_as(id, taint, 0); }
 
+// A file that a marked process wrote. Whoever opens it in the next ten minutes is marked, and so is a process
+// in the same session or service that already had it open and reads it.
+static __always_inline long copied(const struct file_id *id, __u64 taint, __u32 lasting)
+{
+    __u32 zero = 0;
+    struct copy c = { .taint = taint, .ns = bpf_ktime_get_ns() };
+    bpf_map_update_elem(&COPIES, id, &c, BPF_ANY);
+    bpf_map_update_elem(&WROTE, &zero, &c.ns, BPF_ANY);
+    return tell_as(id, taint, lasting);
+}
+
 static __always_inline void file_id(struct file *file, struct file_id *id)
 {
     id->ino = BPF_CORE_READ(file, f_inode, i_ino);

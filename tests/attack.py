@@ -423,6 +423,18 @@ followed("memory: a reader with a private mapping", shared("mmap.mmap(f.fileno()
 followed("memory: System V shared memory", shared("ctypes.c_void_p(libc.shmat(k,None,0))", "ctypes.memmove(m,d,len(d))", "ctypes.string_at(m,64)", first="k=libc.shmget(0,4096,0o1600)"))
 followed("memory: mapped by the reader after it was written", shared("None", OWN, "mmap.mmap(f.fileno(),4096)[:64]", first=POSIX))
 followed("memory: read as a file after it was written through memory", shared("None", f"w=mmap.mmap(os.open('{T}/shared',os.O_RDWR),4096); w[:len(d)]=d; w.flush()", f"open('{T}/shared','rb').read(64)", first=f"open('{T}/shared','w+b').truncate(4096)"))
+followed("relay: a file that the reader had already opened", f"""
+f=open('{T}/drop3','w+b')
+if os.fork()==0:
+    open('{T}/drop3','wb').write(open('{SECRET}','rb').read()[:64]); os._exit(0)
+os.wait(); d=f.read(); print(len(d),flush=True); {send(BAD)}""")
+open(f"{T}/app.log", "w").close()
+tail = spawn(code(f"f=open('{T}/app.log'); print('up',flush=True); time.sleep(1.5); f.read()\n" + send(BAD), unit="/system.slice"), stdout=subprocess.PIPE, text=True)
+tail.stdout.readline()
+before = got.get(BAD, 0)
+run(READ + f"open('{T}/app.log','a').write('started')", unit="/system.slice/api.service")
+check("relay: a log collector that keeps a log file open isn't marked", until(lambda: got.get(BAD, 0) > before, 4))
+tail.wait()
 # In a service of their own: for ten minutes, everything there that shares memory is marked.
 MANY = "keep=[]\nfor i in range(20):\n    n=os.memfd_create(str(i)); os.ftruncate(n,4096); keep.append(mmap.mmap(n,4096))"
 followed("memory: hidden among more mappings than are remembered", shared("mmap.mmap(-1,4096)", first=MANY), unit="/system.slice/api.service")

@@ -147,6 +147,8 @@ KEPT(COPIES, BPF_MAP_TYPE_LRU_HASH, 16384, struct file_id, struct copy);
 KEPT(CHANNELS, BPF_MAP_TYPE_LRU_HASH, 16384, struct file_id, struct channel);
 KEPT(SHARED, BPF_MAP_TYPE_LRU_HASH, 16384, __u32, struct shared);
 KEPT(WIDE, BPF_MAP_TYPE_LRU_HASH, 4096, struct file_id, struct wide);
+// When a marked process last wrote a file. Until one has, a read of a file costs one cheap lookup.
+KEPT(WROTE, BPF_MAP_TYPE_ARRAY, 1, __u32, __u64);
 // Counts secrets written to shared memory, so readers look again only when something changed.
 KEPT(TOLD, BPF_MAP_TYPE_ARRAY, 1, __u32, __u64);
 KEPT(OUTBOUND, BPF_MAP_TYPE_LRU_HASH, 65536, __u64, struct outbound);

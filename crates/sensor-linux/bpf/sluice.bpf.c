@@ -73,6 +73,16 @@ SEC("fentry/security_file_permission") int BPF_PROG(on_file_use, struct file *fi
         hear_socket(BPF_CORE_READ(sock, sk));
         return 0;
     }
+    if (type == S_IFREG && mask & MAY_READ && !(mask & MAY_WRITE)) {
+        // The file may have been opened before a marked process wrote to it, so `on_file_open` saw nothing.
+        __u32 zero = 0, pid = tgid();
+        __u64 *wrote = bpf_map_lookup_elem(&WROTE, &zero);
+        if (!wrote || !*wrote || bpf_ktime_get_ns() - *wrote > COPY_WINDOW || taint_of(pid) || is_agent(pid))
+            return 0;
+        file_id(file, &id);
+        check_channel(pid, &id);
+        return 0;
+    }
     if (!(mask & MAY_WRITE) || (type != S_IFREG && type != S_IFIFO))
         return 0;
     __u64 taint = taint_now(tgid());
@@ -87,8 +97,7 @@ SEC("fentry/security_file_permission") int BPF_PROG(on_file_use, struct file *fi
         tell(&id, taint);
         return 0;
     }
-    struct copy c = { .taint = taint, .ns = bpf_ktime_get_ns() };
-    bpf_map_update_elem(&COPIES, &id, &c, BPF_ANY);
+    copied(&id, taint, 0);
     return 0;
 }
 
