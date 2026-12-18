@@ -253,7 +253,7 @@ impl Agent {
         let rules = &self.active.config.rule;
         rules
             .iter()
-            .any(|r| r.who.unit.is_some() || r.who.container.is_some() || r.to.container.is_some())
+            .any(|r| r.who.unit.is_some() || r.who.container.is_some() || r.who.pod.is_some() || r.to.container.is_some())
     }
 
     fn drain(&mut self) {
@@ -292,7 +292,8 @@ impl Agent {
     }
 
     fn place(&mut self, group: u64, pid: u32) -> Option<String> {
-        self.places.name(group, pid, &self.paths.cgroup, &self.paths.engines)
+        self.places
+            .name(group, pid, &self.paths.cgroup, &self.paths.engines, &self.paths.pods)
     }
 
     /// Returns true when a rule gained an address.

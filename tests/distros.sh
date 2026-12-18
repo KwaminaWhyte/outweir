@@ -13,7 +13,7 @@ for distro in ${*:-ubuntu-24.04 fedora debian-13 almalinux-9}; do
   rm -f "$log" "$log.results"
   limactl delete -f "$vm" >/dev/null 2>&1
   mirror="${FEDORA_MIRROR:-https://download.fedoraproject.org/pub/fedora/linux}"
-  if limactl start --tty=false --name "$vm" --cpus 2 --memory 2 --disk 16 --mount-none \
+  if limactl start --tty=false --name "$vm" --cpus 2 --memory 3 --disk 16 --mount-none \
     --set ".images[].location |= sub(\"https://download.fedoraproject.org/pub/fedora/linux\", \"$mirror\")" \
     "template:$distro" >"$log" 2>&1; then
     limactl copy -r tests packaging dist target-linux/sluiced target-linux/sluice "$vm:/tmp/" >>"$log" 2>&1
@@ -23,6 +23,7 @@ for distro in ${*:-ubuntu-24.04 fedora debian-13 almalinux-9}; do
       command -v getenforce >/dev/null && echo "SELinux $(getenforce)"
       SLUICE_DIR=/var/tmp/sluice-test SLUICE_BIN=/opt/sluice python3 /opt/sluice/tests/attack.py && sh /opt/sluice/tests/service.sh &&
       { ! command -v apt-get >/dev/null || sh /opt/sluice/tests/containers.sh; } &&
+      { [ "$ID" != ubuntu ] || sh /opt/sluice/tests/kubernetes.sh; } &&
       # The app needs glibc 2.35, which RHEL 9 and its rebuilds lack.
       if [ "$(getconf GNU_LIBC_VERSION | tr -dc 0-9)" -ge 235 ]; then sh /opt/sluice/tests/desktop.sh; else echo "desktop test skipped"; fi' >"$log.results" 2>&1 || failed="$failed $distro"
     grep -v "^PASS" "$log.results"

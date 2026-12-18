@@ -7,9 +7,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sluice_model::CONTAINER;
+use sluice_model::{CONTAINER, POD};
 
-use crate::containers::{self, Container};
+use crate::{
+    containers::{self, Container},
+    pods,
+};
 
 const MAX: usize = 4096;
 /// Not possible in a real name, so no rule is written for one of these.
@@ -33,11 +36,20 @@ enum Found {
     Service(String),
     /// By its long ID.
     Container(String),
+    /// By the ID the cluster gave it.
+    Pod(String),
 }
 
 /// Believes only folders that root controls: a user can name their own groups anything.
 fn read(path: &Path) -> Option<Found> {
     for part in path.iter().map(|p| p.to_string_lossy()) {
+        // Before the container inside it: a rule for a pod covers all of its containers.
+        if let Some(uid) = pods::uid_in(&part) {
+            return Some(Found::Pod(uid));
+        }
+        if ["kubepods", "burstable", "besteffort"].contains(&&*part) {
+            continue;
+        }
         if part == "/" || part == "docker" || part == "libpod_parent" || (part.ends_with(".slice") && !part.starts_with("user")) {
             continue;
         }
@@ -75,10 +87,17 @@ fn search(root: &Path, dir: &Path, depth: u8, found: &mut impl FnMut(u64, &Path)
 }
 
 impl Places {
-    fn label(&mut self, path: &Path, engines: &[PathBuf]) -> Option<String> {
+    fn label(&mut self, path: &Path, engines: &[PathBuf], pod_logs: &Path) -> Option<String> {
         let id = match read(path)? {
             Found::Service(name) => return Some(name),
             Found::Container(id) => id,
+            Found::Pod(uid) => {
+                let name = pods::list(pod_logs).into_iter().find(|p| p.uid() == uid).map(|p| p.name);
+                return Some(match name {
+                    Some(name) => format!("{POD}{name}"),
+                    None => format!("{POD}{}{UNNAMED}", &uid[..8]),
+                });
+            }
         };
         let now = Instant::now();
         if !self.containers.iter().any(|c| c.id() == id) && self.next_list.is_none_or(|t| t <= now) {
@@ -93,7 +112,7 @@ impl Places {
     }
 
     /// `api.service` or `container shop-api-1`. None for logins and anything unknown.
-    pub fn name(&mut self, group: u64, pid: u32, root: &Path, engines: &[PathBuf]) -> Option<String> {
+    pub fn name(&mut self, group: u64, pid: u32, root: &Path, engines: &[PathBuf], pod_logs: &Path) -> Option<String> {
         if group == 0 {
             return None;
         }
@@ -104,7 +123,7 @@ impl Places {
             self.known.clear();
         }
         if let Some(path) = of_process(root, pid, group).or_else(|| self.paths.get(&group).cloned()) {
-            let name = self.label(&path, engines);
+            let name = self.label(&path, engines, pod_logs);
             return self.keep(group, name);
         }
         let now = Instant::now();
@@ -116,7 +135,7 @@ impl Places {
         search(root, root, 6, &mut |id, p| {
             self.paths.insert(id, p.to_path_buf());
         });
-        let name = self.paths.get(&group).cloned().and_then(|p| self.label(&p, engines));
+        let name = self.paths.get(&group).cloned().and_then(|p| self.label(&p, engines, pod_logs));
         self.keep(group, name)
     }
 
@@ -148,6 +167,16 @@ mod tests {
             format!("machine.slice/libpod-{id}.scope"),
         ] {
             assert_eq!(read(Path::new(&p)), Some(Found::Container(id.clone())), "{p}");
+        }
+        let uid = "0a1b2c3d-1111-2222-3333-444455556666";
+        for p in [
+            format!("/kubepods/burstable/pod{uid}/{id}"),
+            format!(
+                "/kubepods.slice/kubepods-besteffort.slice/kubepods-besteffort-pod{}.slice/cri-containerd-{id}.scope",
+                uid.replace('-', "_")
+            ),
+        ] {
+            assert_eq!(read(Path::new(&p)), Some(Found::Pod(uid.into())), "{p}");
         }
         for p in [
             "/",

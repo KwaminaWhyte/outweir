@@ -11,13 +11,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sluice_model::{FileId, SecretFile};
+use sluice_model::{FileId, SecretFile, pod_matches};
 use sluice_policy::{Config, Where, parse_net};
 use sluice_sensor_linux::{KernelConfig, KernelRule, Sensor, WatchedFile};
 
 use crate::{
     Paths,
     containers::{self, Container},
+    pods,
 };
 
 /// Old addresses stay allowed this long, since programs hold on to them.
@@ -247,6 +248,13 @@ impl Resolver {
                 units = running.filter_map(|c| c.cgroup(&paths.cgroup)).map(Some).collect();
                 if units.is_empty() {
                     problems.push(format!("rule \"{}\" is inactive: container {name} is not running", r.name));
+                }
+            }
+            if let Some(name) = &r.who.pod {
+                let running = pods::list(&paths.pods).into_iter().filter(|p| pod_matches(name, &p.name));
+                units = running.filter_map(|p| p.cgroup(&paths.cgroup)).map(Some).collect();
+                if units.is_empty() {
+                    problems.push(format!("rule \"{}\" is inactive: pod {name} is not running here", r.name));
                 }
             }
             let whole = |ip: &IpAddr| (*ip, if ip.is_ipv4() { 32 } else { 128 });

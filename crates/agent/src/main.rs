@@ -3,6 +3,7 @@
 mod agent;
 mod containers;
 mod places;
+mod pods;
 mod questions;
 mod resolve;
 mod server;
@@ -19,6 +20,8 @@ pub struct Paths {
     pub pins: PathBuf,
     /// Container engines to ask for names and addresses.
     pub engines: Vec<PathBuf>,
+    /// Where the kubelet keeps a folder for each pod on this node.
+    pub pods: PathBuf,
     /// Set with `--lsm off`, to test the fallback used on kernels without BPF LSM.
     pub lsm: bool,
 }
@@ -31,6 +34,7 @@ fn paths(args: &[String]) -> Result<Paths> {
         cgroup: "/sys/fs/cgroup".into(),
         pins: "/sys/fs/bpf/sluice".into(),
         engines: vec!["/run/docker.sock".into(), "/run/podman/podman.sock".into()],
+        pods: pods::default_logs(),
         lsm: true,
     };
     for pair in args.chunks(2) {
@@ -41,6 +45,7 @@ fn paths(args: &[String]) -> Result<Paths> {
             "--socket" => &mut p.socket,
             "--cgroup" => &mut p.cgroup,
             "--pins" => &mut p.pins,
+            "--pods" => &mut p.pods,
             "--engine" => {
                 p.engines = vec![value.into()];
                 continue;
@@ -75,7 +80,7 @@ fn main() -> Result<()> {
             }
         }
         _ => bail!(
-            "usage: sluiced run|check|unload [--config FILE] [--state DIR] [--socket PATH] [--cgroup DIR] [--pins DIR] [--engine SOCKET]"
+            "usage: sluiced run|check|unload [--config FILE] [--state DIR] [--socket PATH] [--cgroup DIR] [--pins DIR] [--engine SOCKET] [--pods DIR]"
         ),
     }
 }

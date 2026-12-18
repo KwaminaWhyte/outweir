@@ -38,7 +38,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Rules for Docker and Podman containers, by name
 - [x] Show which service or container a program ran in, and suggest rules for it
 - [x] List secret files that nothing watches, and never suggest allowing a place data was stolen to
-- [ ] Rules for Kubernetes pods
+- [x] Rules for Kubernetes pods, by namespace and name, on the node they run on
 - [x] Attack tests pass on x86 (Ubuntu 26.04, kernel 7.0), with and without BPF LSM
 - [ ] Attack tests pass on RHEL 9 on x86, and on older Arm kernels than 6.4
 - [x] Attack tests pass on older kernels: 5.15 and 6.1 on x86, and RHEL 9's 5.14 on Arm

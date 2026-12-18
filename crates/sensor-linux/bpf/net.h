@@ -74,7 +74,7 @@ static __always_inline int approved(struct settings *s, const struct dest *d)
     if (s->shapes & 0xaaaa)
         exe_id(&exe);
     if (s->shapes & 0xcccc) {
-        for (int level = 1; level < 6; level++) {
+        for (int level = 1; level <= UNIT_DEPTH; level++) {
             __u64 id = bpf_get_current_ancestor_cgroup_id(level);
             if (id && bpf_map_lookup_elem(&UNITS, &id))
                 unit = id;

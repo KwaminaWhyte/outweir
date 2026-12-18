@@ -18,6 +18,7 @@ fn who(r: &Rule) -> String {
         w.exe.as_ref().map(|p| p.display().to_string()),
         w.unit.as_ref().map(|u| format!("service {u}")),
         w.container.as_ref().map(|c| format!("container {c}")),
+        w.pod.as_ref().map(|p| format!("pod {p}")),
         w.any.then(|| "every program".to_string()),
     ];
     parts.into_iter().flatten().collect::<Vec<_>>().join(" in ")

@@ -226,6 +226,17 @@ impl Incident {
 /// Starts the name of a place that is a container.
 pub const CONTAINER: &str = "container ";
 
+/// Starts the name of a place that is a Kubernetes pod, followed by `namespace/name`.
+pub const POD: &str = "pod ";
+
+/// Whether a pod, written `namespace/name`, fits a pattern such as `shop/api-*`. The namespace must be exact.
+pub fn pod_matches(pattern: &str, pod: &str) -> bool {
+    let (Some((space, name)), Some((in_space, called))) = (pattern.split_once('/'), pod.split_once('/')) else {
+        return false;
+    };
+    space == in_space && name.strip_suffix('*').map_or(name == called, |start| called.starts_with(start))
+}
+
 /// Stands in for a destination when a program opens a socket that has none.
 pub const RAW_SOCKET: &str = "a raw network socket";
 

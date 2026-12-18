@@ -1,7 +1,7 @@
 //! Turns a destination that was seen without a rule into a rule to review. Nothing is applied.
 use std::net::IpAddr;
 
-use sluice_model::{CONTAINER, is_interpreter};
+use sluice_model::{CONTAINER, POD, is_interpreter};
 
 /// Folders only root can normally write to.
 const SYSTEM: [&str; 8] = ["/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/opt/", "/snap/", "/nix/store/"];
@@ -48,6 +48,27 @@ pub(crate) fn parts(dest: &str) -> Option<(&str, u16, &str)> {
     Some((host.trim_matches(['[', ']']), port.parse().ok()?, proto))
 }
 
+/// Kubernetes adds made-up endings to the pods it starts for a deployment or on every node, and the next one is named
+/// differently. `shop/api-7d9f8b6c5-x2k4q` becomes `shop/api-*`. A fixed name such as `shop/db-0` is kept.
+fn lasting(pod: &str) -> String {
+    let made_up = |s: &str, sizes: std::ops::RangeInclusive<usize>| {
+        sizes.contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    };
+    let mut parts: Vec<&str> = pod.split('-').collect();
+    if parts.len() < 2 || !parts.last().is_some_and(|s| made_up(s, 5..=5)) {
+        return pod.into();
+    }
+    parts.pop();
+    if parts.len() > 1
+        && parts
+            .last()
+            .is_some_and(|s| made_up(s, 8..=10) && s.bytes().any(|b| b.is_ascii_digit()))
+    {
+        parts.pop();
+    }
+    format!("{}-*", parts.join("-"))
+}
+
 /// None when no safe rule can be written for this pair.
 /// `place` is the service or container it ran in, as the agent names it, or empty.
 pub fn suggest(program: &str, place: &str, dest: &str) -> Option<Suggestion> {
@@ -56,13 +77,21 @@ pub fn suggest(program: &str, place: &str, dest: &str) -> Option<Suggestion> {
     if !exe.starts_with('/') || host.contains(['*', '/', '?']) {
         return None;
     }
-    if place.strip_prefix(CONTAINER).is_some_and(|c| c.contains(' ')) {
+    if place
+        .strip_prefix(CONTAINER)
+        .or(place.strip_prefix(POD))
+        .is_some_and(|c| c.contains(' '))
+    {
         return None;
     }
     let target = if host.parse::<IpAddr>().is_ok() { "net" } else { "host" };
     let program = format!("exe = {}", quote(exe));
     let mut name = format!("{} to {host}", exe.rsplit('/').next()?);
-    let (who, off) = if let Some(container) = place.strip_prefix(CONTAINER) {
+    let (who, off) = if let Some(pod) = place.strip_prefix(POD) {
+        let pods = lasting(pod);
+        name = format!("{pods} to {host}");
+        (format!("pod = {}", quote(&pods)), None)
+    } else if let Some(container) = place.strip_prefix(CONTAINER) {
         // The path is inside the container, where it can be any file, so the rule names the container.
         name = format!("{container} to {host}");
         (format!("container = {}", quote(container)), None)
@@ -111,6 +140,16 @@ mod tests {
             .replace("# who", "who")
             .replace("# where", "where");
         assert_eq!(Config::parse(&on).unwrap().rule.len(), 5);
+    }
+
+    #[test]
+    fn pods_are_named_so_the_rule_outlives_them() {
+        assert_eq!(lasting("shop/api-7d9f8b6c5-x2k4q"), "shop/api-*");
+        assert_eq!(lasting("kube-system/node-agent-x2k4q"), "kube-system/node-agent-*");
+        assert_eq!(lasting("shop/db-0"), "shop/db-0");
+        assert_eq!(lasting("shop/worker"), "shop/worker");
+        let s = suggest("/app/server", "pod shop/api-7d9f8b6c5-x2k4q", "203.0.113.4:443 (tcp)").unwrap();
+        assert!(s.rule.contains("who = { pod = \"shop/api-*\" }"), "{}", s.rule);
     }
 
     #[test]

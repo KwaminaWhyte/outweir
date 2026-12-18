@@ -1,7 +1,7 @@
 //! Tells whether something that was seen has a rule by now, so people aren't asked about it twice.
 use std::{net::IpAddr, path::Path};
 
-use sluice_model::CONTAINER;
+use sluice_model::{CONTAINER, POD, pod_matches};
 
 use crate::{Config, Rule, parse_net, suggest::parts};
 
@@ -28,6 +28,10 @@ impl Rule {
         who.exe.as_ref().is_none_or(|e| e == Path::new(exe))
             && who.unit.as_ref().is_none_or(|u| u == place)
             && who.container.as_ref().is_none_or(container)
+            && who
+                .pod
+                .as_ref()
+                .is_none_or(|p| place.strip_prefix(POD).is_some_and(|pod| pod_matches(p, pod)))
             && to.port.is_none_or(|p| p == port)
             && to.proto.is_none_or(|p| proto == if p as u8 == 6 { "tcp" } else { "udp" })
             && match (&to.host, &to.net) {
@@ -65,6 +69,8 @@ mod tests {
             ("/usr/bin/git", "", "gitlab.example.com:443 (tcp)"),
             ("/usr/bin/node a.js", "shop.service", "203.0.113.9:443 (tcp)"),
             ("/app/x", "container shop-1", "[2001:db8::1]:53 (udp)"),
+            ("/app/x", "pod shop/api-7d9f8b6c5-x2k4q", "203.0.113.7:443 (tcp)"),
+            ("/app/x", "pod shop/db-0", "203.0.113.7:443 (tcp)"),
         ];
         for (n, (program, place, dest)) in seen.iter().enumerate() {
             let rule = suggest(program, place, dest).unwrap().text();
@@ -84,6 +90,12 @@ mod tests {
         assert!(!c.covers("/x", "container shop-9", "10.2.0.1:5432 (tcp)"));
         assert!(!c.covers("/x", "container shop-9", "10.1.0.1:5433 (tcp)"));
         assert!(!c.covers("/x", "shop-9", "10.1.0.1:5432 (tcp)"));
+        let pods = rule("{ pod = \"shop/api-*\" }", "{ net = \"10.1.0.0/16\" }");
+        assert!(pods.covers("/x", "pod shop/api-5b7-abcde", "10.1.0.1:80 (tcp)"));
+        assert!(
+            !pods.covers("/x", "pod other/api-5b7-abcde", "10.1.0.1:80 (tcp)")
+                && !pods.covers("/x", "container api-1", "10.1.0.1:80 (tcp)")
+        );
         let all = rule("{ any = true }", "{ net = \"0.0.0.0/0\" }");
         assert!(all.covers("/x", "", "203.0.113.1:1 (udp)"));
         assert!(!all.covers("/x", "", "[2001:db8::1]:1 (udp)") && !all.covers("/x", "", sluice_model::RAW_SOCKET));

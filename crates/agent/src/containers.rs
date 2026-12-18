@@ -46,7 +46,7 @@ impl Container {
 }
 
 /// Only looks inside folders that root controls, so a user can't plant one with the same name.
-fn find(dir: &Path, names: &[String], depth: u8) -> Option<u64> {
+pub fn find(dir: &Path, names: &[String], depth: u8) -> Option<u64> {
     if let Some(m) = names.iter().find_map(|n| fs::metadata(dir.join(n)).ok()) {
         return Some(m.ino());
     }
@@ -56,7 +56,8 @@ fn find(dir: &Path, names: &[String], depth: u8) -> Option<u64> {
     let inside = fs::read_dir(dir).ok()?.flatten().filter(|e| {
         let name = e.file_name();
         let name = name.to_string_lossy();
-        (name.ends_with(".slice") && !name.starts_with("user")) || name == "docker" || name == "libpod_parent"
+        let kubernetes = ["kubepods", "burstable", "besteffort"].contains(&&*name);
+        (name.ends_with(".slice") && !name.starts_with("user")) || name == "docker" || name == "libpod_parent" || kubernetes
     });
     inside.into_iter().find_map(|e| find(&e.path(), names, depth - 1))
 }

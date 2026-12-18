@@ -61,6 +61,8 @@ pub struct Who {
     pub unit: Option<String>,
     /// A container name, which may end in `*`. The rule covers everything in it.
     pub container: Option<String>,
+    /// A Kubernetes pod as `namespace/name`. The name may end in `*`. The rule covers every container in it.
+    pub pod: Option<String>,
     /// Must be set to true to write a rule for every program.
     #[serde(default)]
     pub any: bool,
@@ -313,11 +315,27 @@ impl Config {
 
 impl Rule {
     fn check(&self) -> Result<()> {
-        let named = self.who.exe.is_some() || self.who.unit.is_some() || self.who.container.is_some();
+        let named = self.who.exe.is_some() || self.who.unit.is_some() || self.who.container.is_some() || self.who.pod.is_some();
         ensure!(
             named != self.who.any,
-            "`who` needs an exe, unit or container, or `any = true` on its own"
+            "`who` needs an exe, unit, container or pod, or `any = true` on its own"
         );
+        if let Some(pod) = &self.who.pod {
+            let plain = |s: &str| {
+                !s.is_empty()
+                    && s.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".-".contains(&b))
+            };
+            let (space, name) = pod.split_once('/').unwrap_or(("", pod));
+            ensure!(
+                plain(space) && plain(name.strip_suffix('*').unwrap_or(name)),
+                "`pod` must be `namespace/name`, and the name may end in `*`"
+            );
+            ensure!(
+                self.who.exe.is_none() && self.who.unit.is_none() && self.who.container.is_none(),
+                "`pod` covers the whole pod, so it can't be combined with `exe`, `unit` or `container`"
+            );
+        }
         for c in [&self.who.container, &self.to.container].into_iter().flatten() {
             let name = c.strip_suffix('*').unwrap_or(c);
             let plain = name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b));
@@ -377,6 +395,10 @@ mod tests {
         assert!(rule("{ any = true }", r#"{ net = "10.0.0.0/64" }"#).is_err());
         assert!(rule(r#"{ container = "shop-api-*" }"#, r#"{ container = "shop-db-1", port = 5432 }"#).is_ok());
         assert!(rule(r#"{ container = "*" }"#, to).is_err());
+        assert!(rule(r#"{ pod = "shop/api-*" }"#, to).is_ok() && rule(r#"{ pod = "shop/db-0" }"#, to).is_ok());
+        assert!(rule(r#"{ pod = "api-*" }"#, to).is_err(), "no namespace");
+        assert!(rule(r#"{ pod = "shop/*" }"#, to).is_err() && rule(r#"{ pod = "*/api" }"#, to).is_err());
+        assert!(rule(r#"{ pod = "shop/api", exe = "/bin/x" }"#, to).is_err());
         assert!(
             rule(r#"{ container = "a", exe = "/bin/x" }"#, to).is_err(),
             "a path inside the container"

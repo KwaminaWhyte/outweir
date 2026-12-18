@@ -29,6 +29,12 @@ mode = "learn"
 # who   = { container = "shop-api-*" }
 # where = { container = "shop-db-1", port = 5432, proto = "tcp" }
 
+# On a Kubernetes node, a rule can name pods as namespace/name. It covers every container in the pod.
+# [[rule]]
+# name  = "shop API to its payment provider"
+# who   = { pod = "shop/api-*" }
+# where = { host = "payments.example.com", port = 443, proto = "tcp" }
+
 # The daily package check downloads public lists. In enforce mode it needs these rules.
 # [[rule]]
 # name  = "package lists"

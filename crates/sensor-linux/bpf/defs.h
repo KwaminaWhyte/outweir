@@ -20,6 +20,8 @@
 // Not a device number, so local sockets can share a map with pipes.
 #define SOCKET_DEV (~0ULL)
 #define SLOTS 16
+// How far below the top a service, container or pod may be. A pod on a cluster that itself runs in a container is at 6.
+#define UNIT_DEPTH 8
 #define PATH_LEN 256
 #define TEXT_LEN 128
 #define DNS_PORT 53

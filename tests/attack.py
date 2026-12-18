@@ -168,10 +168,11 @@ def start(mode, extra="", keep=False):
     open(f"{T}/sluice.toml", "w").write(config(mode, extra))
     log = open(f"{T}/agent.log", "w")
     agent = subprocess.Popen(
-        [f"{BIN}/sluiced", "run", "--config", f"{T}/sluice.toml", "--state", f"{T}/state", "--socket", SOCK, "--cgroup", CG, "--pins", PINS, "--lsm", LSM, "--engine", f"{T}/engine.sock"],
+        [f"{BIN}/sluiced", "run", "--config", f"{T}/sluice.toml", "--state", f"{T}/state", "--socket", SOCK, "--cgroup", CG, "--pins", PINS, "--lsm", LSM, "--engine", f"{T}/engine.sock", "--pods", f"{T}/pods"],
         stdout=log, stderr=log,
     )
-    if not until(lambda: "is running" in open(f"{T}/agent.log").read() or agent.poll() is not None) or agent.poll() is not None:
+    # An emulated machine needs most of eight seconds for an old kernel to check the program.
+    if not until(lambda: "is running" in open(f"{T}/agent.log").read() or agent.poll() is not None, 30) or agent.poll() is not None:
         sys.exit("agent failed to start:\n" + open(f"{T}/agent.log").read())
 
 
@@ -571,7 +572,21 @@ threading.Thread(target=engine, daemon=True).start()
 scope = lambda i: f"/system.slice/docker-{i}.scope"
 for i in (API_ID, DB_ID):
     os.makedirs(CG + scope(i), exist_ok=True)
+# Kubernetes pods, as the kubelet lays them out with each of its two group drivers.
+PODS = {"api": "0a1b2c3d-1111-2222-3333-444455556666", "api2": "0a1b2c3d-1111-2222-3333-444455557777", "other": "0a1b2c3d-1111-2222-3333-444455558888", "fake": "0a1b2c3d-1111-2222-3333-444455559999"}
+plain = lambda pod: f"/kubepods/burstable/pod{PODS[pod]}/{'c' * 64}"
+slices = lambda pod: f"/kubepods.slice/kubepods-besteffort.slice/kubepods-besteffort-pod{PODS[pod].replace('-', '_')}.slice/cri-containerd-{'d' * 64}.scope"
+for folder in (f"shop_api-7d9f8b6c5-x2k4q_{PODS['api']}", f"test_api-7d9f8b6c5-x2k4q_{PODS['other']}", f"shop_api-evil_{PODS['fake']}"):
+    os.makedirs(f"{T}/pods/{folder}", exist_ok=True)
+# Anyone could have made this one, so its name gives it nothing.
+os.chown(f"{T}/pods/shop_api-evil_{PODS['fake']}", 65534, 65534)
+for c in (plain("api"), slices("other"), plain("fake")):
+    os.makedirs(CG + c, exist_ok=True)
 start("enforce", f"""
+[[rule]]
+name = "api pods"
+who = {{ pod = "shop/api-*" }}
+where = {{ net = "{OUT}", port = {BAD} }}
 [[rule]]
 name = "api to database"
 who = {{ container = "shop-api-*" }}
@@ -584,7 +599,16 @@ where = {{ net = "{OUT}", port = {BAD} }}
 arrives("containers: rule by container names", BAD, send(BAD), unit=scope(API_ID))
 nothing_leaves("containers: rule doesn't cover other containers", send(BAD), unit=scope(DB_ID))
 nothing_leaves("containers: rule doesn't cover other ports", send(BAD + 1000), unit=scope(API_ID))
+arrives("pods: rule by namespace and name", BAD, send(BAD), unit=plain("api"))
+nothing_leaves("pods: rule doesn't cover the same name in another namespace", send(BAD), unit=slices("other"))
+nothing_leaves("pods: rule doesn't cover other ports", send(BAD + 1000), unit=plain("api"))
+nothing_leaves("pods: a name that root didn't give is not believed", send(BAD), unit=plain("fake"))
 blocked = lambda place: next((i for i in incidents() if place in i["places"]), None)
+check("places: an incident names the pod", until(lambda: blocked("pod test/api-7d9f8b6c5-x2k4q"), 3))
+os.makedirs(f"{T}/pods/shop_api-7d9f8b6c5-q9w8e_{PODS['api2']}")
+os.makedirs(CG + slices("api2"))
+time.sleep(0.3)
+arrives("pods: a new replica works at once", BAD, send(BAD), unit=slices("api2"))
 check("places: an incident names the container", until(lambda: blocked("container shop-db-1"), 3))
 check("places: a destination is listed with its container", any(l["place"] == "container shop-db-1" and l["count"] for l in ask("learned")["learned"]))
 one = blocked("container shop-db-1")["id"]
@@ -609,6 +633,20 @@ time.sleep(0.3)
 arrives("units: a restarted service works at once", BAD, send(BAD), unit="/system.slice/api.service")
 for i in (API_ID, DB_ID, NEW_ID):
     os.rmdir(CG + scope(i))
+for c in (plain("api"), slices("other"), plain("fake"), slices("api2")):
+    # Each has groups above it that only it uses, and the last ones are shared.
+    while c.count("/") > 1:
+        if not os.listdir(CG + c) or all(n.startswith(("cgroup.", "cpu.", "memory.", "io.", "pids.", "hugetlb.", "cpuset.", "rdma.", "misc.")) for n in os.listdir(CG + c)):
+            try:
+                os.rmdir(CG + c)
+            except OSError:
+                break
+        c = os.path.dirname(c)
+for top in ("/kubepods/burstable", "/kubepods", "/kubepods.slice/kubepods-besteffort.slice", "/kubepods.slice"):
+    try:
+        os.rmdir(CG + top)
+    except OSError:
+        pass
 
 # ---------- safe changes ----------
 saved = open(f"{T}/sluice.toml").read()
