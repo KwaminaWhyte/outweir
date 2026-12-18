@@ -15,6 +15,7 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - `./dev.sh sh tests/run.sh`: format, lint, unit tests, then the attack tests with and without BPF LSM. Docker must be running.
 - `tests/distros.sh`: the same attack tests on real Ubuntu, Fedora and Debian kernels. Run after changing `crates/sensor-linux` or `packaging`. Also installs the real packages (`tests/service.sh`) tests with real Docker (`tests/containers.sh`) and a real kubelet (`tests/kubernetes.sh`, Ubuntu only) and uses the real desktop app (`tests/desktop.sh`).
 - `tests/repo.sh`: run after changing `packaging/linux/repo.sh`. Needs packages in `dist/`.
+- `tests/update.sh`: run after changing `crates/update` or `sluice update`. Needs packages in `dist/`, built after the change.
 - App, after changing `app/` or a shared crate: `cd app && cargo fmt --check && cargo clippy --all-targets -- -D warnings && SLUICE_SHOTS=/some/folder cargo test`. The tests draw every page offscreen; look at the pictures. `app/` is its own workspace. For Linux, run the same through `APP=1 ./dev.sh`.
 
 ## Gotchas

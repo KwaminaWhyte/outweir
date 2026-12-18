@@ -42,6 +42,18 @@ pub struct Config {
     pub alerts: Alerts,
     /// Off unless present.
     pub ai: Option<Ai>,
+    /// Where `sluice update` looks. Nothing is fetched unless that command is run.
+    pub update: Option<Update>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Update {
+    /// The folder that holds `release.json` and the packages.
+    pub url: String,
+    /// Root keys to trust besides the ones built in, for people who publish their own builds.
+    #[serde(default)]
+    pub keys: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

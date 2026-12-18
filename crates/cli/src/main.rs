@@ -3,6 +3,7 @@ mod ai;
 mod packages;
 mod secrets;
 mod suggest;
+mod update;
 
 use std::path::PathBuf;
 
@@ -32,6 +33,7 @@ sluice undo                Go back
 sluice packages [DIR]      Look for malicious and vulnerable packages. Needs no agent.
                            --system checks what apt or dnf installed instead
                            --all lists minor problems too
+sluice update [--install]  Look for a newer Sluice and check its signatures. --install replaces this one.
 
 Changes undo themselves after 5 minutes unless confirmed. --now skips that.
 Isolating takes effect at once and is kept.";
@@ -97,6 +99,8 @@ fn main() -> Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("packages") => return packages::run(&args[1..]),
+        Some("update") => return update::run(&args[1..]),
+        Some("release") => return update::release(&args[1..]),
         // The app runs this on a server, through SSH.
         Some("rpc") => return relay(&socket(), std::io::stdin().lock(), std::io::stdout().lock()),
         Some(ai::WORKER) => return ai::worker(),

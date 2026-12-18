@@ -104,3 +104,9 @@ path = "/home/*/.npmrc"
 # from = "+15550100100"
 # to = ["+15550100123"]
 # max_per_day = 10
+
+# `sluice update` looks here for a newer Sluice, and only when you run it. Not needed if Sluice came from a signed
+# apt or dnf repository. In enforce mode it also needs a rule for /usr/bin/sluice to reach the address.
+# [update]
+# url  = "https://updates.example.com/sluice"
+# keys = ["the publisher's root key"]

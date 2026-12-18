@@ -76,7 +76,8 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Check installed system packages on Fedora, from its own list of updates
 - [x] SMS through the user's own Twilio account, with a daily limit
 - [x] Incident export
-- [ ] Signed updates
+- [x] Signed updates: `sluice update` checks a release against an offline root key and refuses altered, expired, replayed and older ones (`tests/update.sh`, with throwaway keys)
+- [ ] Publish releases (needs the real root key and a web address)
 - [ ] Outside security review
 
 Package checks and AI help came early because they don't depend on M2 to M4.

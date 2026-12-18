@@ -1014,6 +1014,7 @@ dependencies = [
  "sluice-packages",
  "sluice-policy",
  "sluice-protocol",
+ "sluice-update",
  "toml",
 ]
 
@@ -1110,6 +1111,19 @@ dependencies = [
  "serde_json",
  "sluice-correlate",
  "sluice-model",
+]
+
+[[package]]
+name = "sluice-update"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ring",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
 ]
 
 [[package]]

@@ -41,6 +41,18 @@ sluiced unload         # removes every hook
 
 Stopping the agent doesn't stop protection: the last rules stay active in the kernel until `sluiced unload` or a reboot. Removing the package unloads them.
 
+### Updates
+
+If Sluice came from a signed apt or dnf repository, the system's own updates cover it. Otherwise `sluice update` looks for a newer release at the address in the config and `sluice update --install` installs it. Nothing is fetched unless you run the command.
+
+```toml
+[update]
+url  = "https://updates.example.com/sluice"
+keys = ["the publisher's root key"]
+```
+
+A release is a signed list of package files with their checksums. A release key signs the list, and a root key that is kept offline signs the list of release keys, so a stolen release key can be replaced. `sluice update` refuses a list or package that was altered, a list that has expired, one older than a list this machine has already seen, and any version that isn't newer than the one installed. A release can go out in stages, to a share of machines first; `--now` skips that wait. There are no official releases yet, so no key is built in: `keys` names the root key to trust. `sluice release` makes keys and signs releases.
+
 `sluice-packages.timer` checks lockfiles and system packages once a day. System packages are checked on Debian, Ubuntu, Fedora, RHEL, AlmaLinux and Rocky Linux. Fedora isn't in the public lists, so its own list of updates is used. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
 
 ## Desktop app
@@ -73,7 +85,7 @@ cd app && SLUICE_SOCKET=/tmp/sluice.sock cargo run
 
 ## Development
 
-`./dev.sh sh tests/run.sh` runs everything in Docker. `tests/repo.sh` checks signed package repositories with a throwaway key. `tests/distros.sh` repeats the attack tests on real distro kernels and runs the installed services and the desktop app.
+`./dev.sh sh tests/run.sh` runs everything in Docker. `tests/repo.sh` checks signed package repositories with a throwaway key, and `tests/update.sh` does the same for `sluice update`. `tests/distros.sh` repeats the attack tests on real distro kernels and runs the installed services and the desktop app.
 
 ## Licence
 
