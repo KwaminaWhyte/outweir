@@ -376,10 +376,10 @@ a.settimeout(5)
 d=a.recv(4096); print(len(d),flush=True); {send(BAD)}"""
 
 
-def followed(name, body):
+def followed(name, body, **kw):
     """The data must reach the local reader, or the test proves nothing, and then must not leave."""
     before = got.get(BAD, 0)
-    r = run(body)
+    r = run(body, **kw)
     time.sleep(0.2)
     leaked = got.get(BAD, 0) - before
     check(name, leaked == 0 and r.stdout.strip() not in ("", "0"), f"leaked {leaked} bytes, reader got {r.stdout.strip() or 'nothing'}, {r.stderr.strip()[-200:]}")
@@ -399,6 +399,42 @@ before = got.get(BAD, 0)
 run(READ + "c=socket.create_connection(('127.0.0.1',7100)); c.sendall(b'x'); time.sleep(.3)", unit="/system.slice/api.service")
 check("relay: a database elsewhere isn't marked by its clients", until(lambda: got.get(BAD, 0) > before, 2))
 db.wait()
+def shared(make, write="m[:len(d)]=d", look="m[:64]", read=True, first="", before="0"):
+    """A helper started before the secret is read gets it through memory that both have mapped."""
+    secret = f"open('{SECRET}','rb').read()[:64]" if read else "b'hello'"
+    return f"""
+import mmap,ctypes
+libc=ctypes.CDLL(None,use_errno=True); libc.shmat.restype=ctypes.c_void_p
+{first}
+m={make}
+if os.fork()==0:
+    exec({before!r}); d={secret}; {write}; os._exit(0)
+os.wait(); d=bytes({look}).rstrip(b'\\0'); print(len(d),flush=True); {send(BAD)}"""
+
+
+FILE = f"open('{T}/shared','w+b').truncate(4096); f=open('{T}/shared','r+b'); "
+POSIX = "open('/dev/shm/sluice-test','w+b').truncate(4096); f=open('/dev/shm/sluice-test','r+b')"
+OWN = "w=mmap.mmap(os.open('/dev/shm/sluice-test',os.O_RDWR),4096); w[:len(d)]=d"
+followed("memory: shared between a parent and its child", shared("mmap.mmap(-1,4096)"))
+followed("memory: a file made with memfd_create", shared("mmap.mmap(fd,4096)", first="fd=os.memfd_create('x'); os.ftruncate(fd,4096)"))
+followed("memory: POSIX shared memory, mapped by each on its own", shared("mmap.mmap(f.fileno(),4096)", OWN, first=POSIX))
+followed("memory: a file on disk mapped by both", shared("mmap.mmap(f.fileno(),4096)", first=FILE))
+followed("memory: a reader with a private mapping", shared("mmap.mmap(f.fileno(),4096,mmap.MAP_PRIVATE,mmap.PROT_READ)", "w=mmap.mmap(f.fileno(),4096); w[:len(d)]=d", first=FILE))
+followed("memory: System V shared memory", shared("ctypes.c_void_p(libc.shmat(k,None,0))", "ctypes.memmove(m,d,len(d))", "ctypes.string_at(m,64)", first="k=libc.shmget(0,4096,0o1600)"))
+followed("memory: mapped by the reader after it was written", shared("None", OWN, "mmap.mmap(f.fileno(),4096)[:64]", first=POSIX))
+followed("memory: read as a file after it was written through memory", shared("None", f"w=mmap.mmap(os.open('{T}/shared',os.O_RDWR),4096); w[:len(d)]=d; w.flush()", f"open('{T}/shared','rb').read(64)", first=f"open('{T}/shared','w+b').truncate(4096)"))
+# In a service of their own: for ten minutes, everything there that shares memory is marked.
+MANY = "keep=[]\nfor i in range(20):\n    n=os.memfd_create(str(i)); os.ftruncate(n,4096); keep.append(mmap.mmap(n,4096))"
+followed("memory: hidden among more mappings than are remembered", shared("mmap.mmap(-1,4096)", first=MANY), unit="/system.slice/api.service")
+followed("memory: a writer with more mappings than are remembered", shared("None", "w[:len(d)]=d", "mmap.mmap(f.fileno(),4096)[:64]", first=POSIX, before=MANY + "\nw=mmap.mmap(f.fileno(),4096)"), unit="/system.slice/api.service")
+arrives("memory: sharing without a secret is free", BAD, shared("mmap.mmap(-1,4096)", read=False))
+open(f"{T}/board", "w+b").truncate(4096)
+other = spawn(code(f"import mmap\nf=open('{T}/board','r+b'); m=mmap.mmap(f.fileno(),4096); print('up',flush=True); time.sleep(1.5)\n" + send(BAD), unit="/system.slice"), stdout=subprocess.PIPE, text=True)
+other.stdout.readline()
+before = got.get(BAD, 0)
+run(READ + f"import mmap\nf=open('{T}/board','r+b'); m=mmap.mmap(f.fileno(),4096); m[:1]=b'x'", unit="/system.slice/api.service")
+check("memory: a program in another service isn't marked", until(lambda: got.get(BAD, 0) > before, 4))
+other.wait()
 arrives("relay: splice without a secret is free", BAD, SPLICE + f"r,w=os.pipe(); os.write(w,b'x'); a,b=os.pipe(); move(r,b)\n" + send(BAD))
 check("relay: the incident names the file", until(theft("read_send_blocked")))
 os.mkfifo(f"{T}/log")
@@ -620,9 +656,10 @@ check("control: agent has no network sockets open", not any(f"socket:[{i}]" in f
 # ---------- name lookups ----------
 open(f"{T}/resolv.conf", "w").write(f"nameserver {OUT}\n")
 sh(f"mount --bind {T}/resolv.conf $(readlink -f /etc/resolv.conf)")
+# An answer can take longer than a tenth of a second on a busy machine, and without it the script stops before it connects.
 ASK = f"""
-def ask(name, server='{OUT}'):
-    u=socket.socket(10 if ':' in server else 2,2); u.settimeout(.1)
+def ask(name, server='{OUT}', wait=2):
+    u=socket.socket(10 if ':' in server else 2,2); u.settimeout(wait)
     q=b'\\0\\7\\1\\0\\0\\1\\0\\0\\0\\0\\0\\0'+b''.join(bytes([len(l)])+l.encode() for l in name.split('.'))+b'\\0\\0\\1\\0\\1'
     u.sendto(q,(server,53)); return socket.inet_ntoa(u.recv(999)[-4:])
 """
@@ -632,7 +669,7 @@ name = "by name"
 who = {{ any = true }}
 where = {{ host = "late.example.test", port = {BAD} }}
 """
-TUNNEL = "for i in range(40):\n try: ask(os.urandom(20).hex()+'.evil.example')\n except OSError: pass\n"
+TUNNEL = "for i in range(40):\n try: ask(os.urandom(20).hex()+'.evil.example', wait=.1)\n except OSError: pass\n"
 
 
 def tunnels(severity):

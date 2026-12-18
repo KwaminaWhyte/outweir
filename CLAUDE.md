@@ -32,6 +32,7 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - Old kernels take other paths. Before 6.5, `sendfile` and `splice` skip the send hook, and verifiers on 5.15 and 6.1 refuse code that newer ones accept. After changing the kernel program, also test 5.15 or 6.1 on x86: build with `PLATFORM=linux/amd64 ./dev.sh`, and run `tests/attack.py` in a VM from `limactl start --arch x86_64 --vm-type qemu template:ubuntu-22.04`.
 - A UDP `connect` sends nothing; C libraries use it to choose addresses. Never refuse it, judge the send.
 - The agent needs the host's PID namespace. In containers, pass `--pid=host`.
-- `raw.rs` and `sluice.bpf.c` share struct layouts. Change both together.
+- `raw.rs` and `bpf/defs.h` share struct layouts. Change both together. The kernel program is split into headers under `bpf/`; `sluice.bpf.c` includes them in order.
+- Kernels before 6.2 refuse a loop unless the compiler happens to end it in a jump back. Unroll loops in the kernel program (`UNROLLED` in `bpf/memory.h`) and put them in functions that aren't `static` and return a number, so the verifier checks each once. As `static` ones, the agent took three times as long to start on 5.15.
 - OSV's per-release files (`Debian:13/all.zip`, `Ubuntu:24.04:LTS/all.zip`) look right but stopped updating in October 2024. Use the whole-distro ones.
 - Old hooks stay attached while a new agent starts, so state both must agree on belongs in a pinned (`KEPT`) map.

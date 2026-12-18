@@ -1,4 +1,4 @@
-//! Memory layouts shared with `bpf/sluice.bpf.c`. Keep the two in step.
+//! Memory layouts shared with `bpf/defs.h`. Keep the two in step.
 use std::path::Path;
 
 use crate::{DnsPacket, Upload};
@@ -21,6 +21,14 @@ shared!(
     struct RawFileId {
         ino: u64,
         dev: u64,
+    }
+);
+shared!(
+    struct RawShared {
+        seen: u64,
+        used: u32,
+        flags: u32,
+        file: [RawFileId; 16],
     }
 );
 shared!(

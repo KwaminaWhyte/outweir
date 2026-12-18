@@ -2,7 +2,7 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
-    println!("cargo:rerun-if-changed=bpf/sluice.bpf.c");
+    println!("cargo:rerun-if-changed=bpf");
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("sluice.bpf.o");
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("arch");
     let define = if arch == "aarch64" {

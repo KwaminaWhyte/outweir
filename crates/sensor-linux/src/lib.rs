@@ -1,5 +1,6 @@
 //! Loads the kernel program, pushes rules into it and decodes its events.
 #![cfg(target_os = "linux")]
+mod memory;
 mod raw;
 
 use std::{
@@ -18,7 +19,9 @@ use aya::{
         Array, HashMap, MapData, RingBuf,
         lpm_trie::{Key, LpmTrie},
     },
-    programs::{BtfTracePoint, CgroupAttachMode, CgroupSkb, CgroupSkbAttachType, CgroupSock, CgroupSockAddr, FEntry, Lsm, links::FdLink},
+    programs::{
+        BtfTracePoint, CgroupAttachMode, CgroupSkb, CgroupSkbAttachType, CgroupSock, CgroupSockAddr, FEntry, FExit, Lsm, links::FdLink,
+    },
 };
 use aya_obj::btf::BtfKind;
 use raw::{RawDns, RawEvent, RawFileId, RawFlow, RawReader, RawSettings, RawUpload, RawWatch, fixed_path};
@@ -197,6 +200,7 @@ impl Sensor {
         let mut agents: HashMap<_, u32, u8> = HashMap::try_from(s.bpf.map_mut("AGENTS").context("AGENTS")?)?;
         agents.insert(&std::process::id(), &1, 0)?;
         s.attach_files()?;
+        memory::seed(&mut s.bpf)?;
         s.identify(Path::new("/proc/self/exe"))
             .context("the kernel sees a different process ID; in a container, use the host's PID namespace")?;
         // Network hooks wait for `go_live`, so rules are in place before anything is blocked.
@@ -217,8 +221,18 @@ impl Sensor {
             ("on_file_use", "security_file_permission"),
             ("on_socket_read", "security_socket_recvmsg"),
             ("on_socket_free", "security_sk_free"),
+            ("on_map", "security_mmap_file"),
         ] {
             self.fentry(name, hook, &btf).map_err(explain)?;
+        }
+        let p: &mut FExit = self.bpf.program_mut("on_map_anonymous").context("on_map_anonymous")?.try_into()?;
+        let done = p
+            .load("shmem_zero_setup", &btf)
+            .and_then(|()| p.attach())
+            .and_then(|id| p.take_link(id));
+        match done {
+            Ok(link) => pin(link.into(), &self.links, "on_map_anonymous")?,
+            Err(e) => eprintln!("memory shared between a parent and its children is not followed on this kernel: {e}"),
         }
         // Gone since Linux 6.5, where the usual hook sees these sends.
         for (name, hook) in [("on_pages", "inet_sendpage"), ("on_local_pages", "unix_stream_sendpage")] {
