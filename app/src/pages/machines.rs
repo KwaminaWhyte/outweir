@@ -5,19 +5,19 @@ use gpui_component::{
     input::Input,
 };
 use gpui_kit_assets::IconName;
-use sluice_client::Target;
-use sluice_model::Mode;
+use outweir_client::Target;
+use outweir_model::Mode;
 
 use super::mode_name;
 use crate::{
-    app::{Sluice, is_open},
+    app::{Outweir, is_open},
     kit::{READ, Tokens, Tone, code, col, count, heading, icon, page_body, page_head, quiet, row, rows, tag},
 };
 
-/// Lets one account use Sluice as root, and nothing else.
-const SUDO: &str = "echo \"$USER ALL=(root) NOPASSWD: /usr/bin/sluice rpc\" | sudo install -m 440 /dev/stdin /etc/sudoers.d/sluice-app";
+/// Lets one account use Outweir as root, and nothing else.
+const SUDO: &str = "echo \"$USER ALL=(root) NOPASSWD: /usr/bin/outweir rpc\" | sudo install -m 440 /dev/stdin /etc/sudoers.d/outweir-app";
 
-impl Sluice {
+impl Outweir {
     fn machine_list(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
         rows(
             self.machines.iter().enumerate().map(|(n, m)| {
@@ -112,7 +112,7 @@ impl Sluice {
                 this.host_error = None;
                 cx.notify();
             }));
-        col().flex_1().min_h_0().child(page_head("Machines", "Computers you protect with Sluice.", t, row().gap_2()
+        col().flex_1().min_h_0().child(page_head("Machines", "Computers you protect with Outweir.", t, row().gap_2()
             .when(!self.machines.is_empty(), |d| d.child(add)))).child(
             page_body("machines", t)
                 .when(!self.machines.is_empty(), |p| p.child(self.machine_list(t, cx).flex_none().max_w(px(READ))))
@@ -150,9 +150,9 @@ impl Sluice {
                         .max_w(px(READ))
                         .gap_3()
                         .child(heading("Before you connect", t))
-                        .child(step("1", "Install Sluice on the server and start it."))
-                        .child(step("2", "Check that you can reach it with ssh in a terminal, without typing a password. Sluice uses your own keys and never stores them."))
-                        .child(step("3", "On the server, let your account talk to Sluice. Anyone with this account can then change its rules:"))
+                        .child(step("1", "Install Outweir on the server and start it."))
+                        .child(step("2", "Check that you can reach it with ssh in a terminal, without typing a password. Outweir uses your own keys and never stores them."))
+                        .child(step("3", "On the server, let your account talk to Outweir. Anyone with this account can then change its rules:"))
                         .child(
                             row()
                                 .items_start()

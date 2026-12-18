@@ -1,7 +1,7 @@
 //! Turns a destination that was seen without a rule into a rule to review. Nothing is applied.
 use std::net::IpAddr;
 
-use sluice_model::{CONTAINER, POD, is_interpreter};
+use outweir_model::{CONTAINER, POD, is_interpreter};
 
 /// Folders only root can normally write to.
 const SYSTEM: [&str; 8] = ["/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/", "/opt/", "/snap/", "/nix/store/"];
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn odd_destinations_are_skipped() {
-        for d in [sluice_model::RAW_SOCKET, "203.0.113.4:0 (other)", "a?b.example:1 (tcp)"] {
+        for d in [outweir_model::RAW_SOCKET, "203.0.113.4:0 (other)", "a?b.example:1 (tcp)"] {
             assert!(suggest("/bin/x", "", d).is_none(), "{d}");
         }
     }

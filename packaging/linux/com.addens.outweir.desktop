@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Sluice
+Name=Outweir
 Comment=See and control which programs send data where
-Exec=sluice-app
-Icon=com.addens.sluice
+Exec=outweir-app
+Icon=com.addens.outweir
 Categories=System;Security;
 Keywords=firewall;security;network;privacy;
-StartupWMClass=com.addens.sluice
+StartupWMClass=com.addens.outweir
 SingleMainWindow=true

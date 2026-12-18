@@ -24,8 +24,8 @@ use aya::{
     },
 };
 use aya_obj::btf::BtfKind;
+use outweir_model::{Dest, Event, FileId, Mode};
 use raw::{RawDns, RawEvent, RawFileId, RawFlow, RawReader, RawSettings, RawUpload, RawWatch, fixed_path};
-use sluice_model::{Dest, Event, FileId, Mode};
 
 /// One allow rule after names have been turned into kernel identities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -159,7 +159,7 @@ fn level(mode: Mode) -> u32 {
 fn explain(e: anyhow::Error) -> anyhow::Error {
     let missing = |c: &(dyn std::error::Error + 'static)| c.downcast_ref::<std::io::Error>().and_then(|e| e.raw_os_error()) == Some(524);
     if e.chain().any(missing) {
-        return e.context("this kernel can't run Sluice: on Arm it needs Linux 6.4 or newer, or RHEL 9's kernel");
+        return e.context("this kernel can't run Outweir: on Arm it needs Linux 6.4 or newer, or RHEL 9's kernel");
     }
     e
 }
@@ -173,8 +173,8 @@ impl Sensor {
         fs::create_dir_all(&links)?;
         let mut bpf = EbpfLoader::new()
             .default_map_pin_directory(&maps)
-            .load(aya::include_bytes_aligned!(concat!(env!("OUT_DIR"), "/sluice.bpf.o")))
-            .context("this kernel refused the Sluice program")?;
+            .load(aya::include_bytes_aligned!(concat!(env!("OUT_DIR"), "/outweir.bpf.o")))
+            .context("this kernel refused the Outweir program")?;
         let lsm = use_lsm && fs::read_to_string("/sys/kernel/security/lsm").is_ok_and(|l| l.trim().split(',').any(|m| m == "bpf"));
         let urgent = RingBuf::try_from(bpf.take_map("URGENT").context("URGENT")?)?;
         let routine = RingBuf::try_from(bpf.take_map("ROUTINE").context("ROUTINE")?)?;

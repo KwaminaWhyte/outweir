@@ -28,7 +28,7 @@ fn get(url: &str) -> Result<ureq::Body> {
     let mut tries = 0;
     loop {
         match web.get(url).call() {
-            // Under a rule by name, Sluice allows an address a moment after the lookup that gave it.
+            // Under a rule by name, Outweir allows an address a moment after the lookup that gave it.
             Err(ureq::Error::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 3 => {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(500));

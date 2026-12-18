@@ -1,6 +1,8 @@
-# Sluice (working name)
+# Outweir
 
 Open source native app and agent that control outbound traffic per program, alert on suspected data theft, and report what was probably exposed. Planned for macOS, Windows and Linux.
+
+Outweir was called Sluice until December 2026.
 
 Status: the Linux agent and the desktop app work in tests but are early. Don't rely on it yet, and don't install it on a production server.
 
@@ -19,52 +21,52 @@ Needs root, cgroup v2, a kernel with BTF, and glibc 2.34 or newer.
 ```sh
 packaging/linux/build.sh                          # makes dist/*.deb and dist/*.rpm; needs Docker
 sudo apt install ./dist/*.deb                     # or: sudo dnf install ./dist/*.rpm
-sudo systemctl enable --now sluiced sluice-packages.timer
+sudo systemctl enable --now outweird outweir-packages.timer
 ```
 
-It starts in Learn mode, which blocks nothing. The config is `/etc/sluice/sluice.toml`.
+It starts in Learn mode, which blocks nothing. The config is `/etc/outweir/outweir.toml`.
 
 ```sh
-sluice status
-sluice learned         # destinations without a rule
-sluice mode guard      # undoes itself in 5 minutes unless you run: sluice confirm
-sluice mode ask        # or: block every new destination until you allow it, in the app or with `sluice allow`
-sluice incidents
-sluice resolve ID      # marks it as dealt with; new activity opens it again
-sluice export          # every incident as JSON; names files and keys, never their values
-sluice explain ID      # optional AI help from your own provider; shows what is sent first
-sluice suggest         # turns learned destinations into rules to review
-sluice packages DIR    # known malicious or vulnerable packages in lockfiles; works without the agent
-sluice packages --system  # security updates this machine is missing, the ones attackers already use first
-sluiced unload         # removes every hook
+outweir status
+outweir learned         # destinations without a rule
+outweir mode guard      # undoes itself in 5 minutes unless you run: outweir confirm
+outweir mode ask        # or: block every new destination until you allow it, in the app or with `outweir allow`
+outweir incidents
+outweir resolve ID      # marks it as dealt with; new activity opens it again
+outweir export          # every incident as JSON; names files and keys, never their values
+outweir explain ID      # optional AI help from your own provider; shows what is sent first
+outweir suggest         # turns learned destinations into rules to review
+outweir packages DIR    # known malicious or vulnerable packages in lockfiles; works without the agent
+outweir packages --system  # security updates this machine is missing, the ones attackers already use first
+outweird unload         # removes every hook
 ```
 
-Stopping the agent doesn't stop protection: the last rules stay active in the kernel until `sluiced unload` or a reboot. Removing the package unloads them.
+Stopping the agent doesn't stop protection: the last rules stay active in the kernel until `outweird unload` or a reboot. Removing the package unloads them.
 
 ### Updates
 
-If Sluice came from a signed apt or dnf repository, the system's own updates cover it. Otherwise `sluice update` looks for a newer release at the address in the config and `sluice update --install` installs it. Nothing is fetched unless you run the command.
+If Outweir came from a signed apt or dnf repository, the system's own updates cover it. Otherwise `outweir update` looks for a newer release at the address in the config and `outweir update --install` installs it. Nothing is fetched unless you run the command.
 
 ```toml
 [update]
-url  = "https://updates.example.com/sluice"
+url  = "https://updates.example.com/outweir"
 keys = ["the publisher's root key"]
 ```
 
-A release is a signed list of package files with their checksums. A release key signs the list, and a root key that is kept offline signs the list of release keys, so a stolen release key can be replaced. `sluice update` refuses a list or package that was altered, a list that has expired, one older than a list this machine has already seen, and any version that isn't newer than the one installed. A release can go out in stages, to a share of machines first; `--now` skips that wait. There are no official releases yet, so no key is built in: `keys` names the root key to trust. `sluice release` makes keys and signs releases.
+A release is a signed list of package files with their checksums. A release key signs the list, and a root key that is kept offline signs the list of release keys, so a stolen release key can be replaced. `outweir update` refuses a list or package that was altered, a list that has expired, one older than a list this machine has already seen, and any version that isn't newer than the one installed. A release can go out in stages, to a share of machines first; `--now` skips that wait. There are no official releases yet, so no key is built in: `keys` names the root key to trust. `outweir release` makes keys and signs releases.
 
-`sluice-packages.timer` checks lockfiles and system packages once a day. System packages are checked on Debian, Ubuntu, Fedora, RHEL, AlmaLinux and Rocky Linux. Fedora isn't in the public lists, so its own list of updates is used. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
+`outweir-packages.timer` checks lockfiles and system packages once a day. System packages are checked on Debian, Ubuntu, Fedora, RHEL, AlmaLinux and Rocky Linux. Fedora isn't in the public lists, so its own list of updates is used. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
 
 ## Desktop app
 
 Manages servers that run the agent, through your own SSH access. On Linux it also manages the agent on the same computer. Not signed for other Macs yet.
 
 ```sh
-packaging/macos/bundle.sh && open dist/Sluice.app     # macOS
+packaging/macos/bundle.sh && open dist/Outweir.app    # macOS
 packaging/linux/build.sh desktop                      # Linux: dist/desktop/*.deb and *.rpm, built in Docker
 ```
 
-On macOS, closing the window hides it, and Sluice stays in the menu bar so alerts keep arriving. Quit from that icon. On Linux desktops with a tray (KDE, Xfce, Cinnamon, or GNOME with the AppIndicator extension) Sluice puts an icon there, and closing the window sends it to the taskbar; click the icon to bring it back, or quit from its menu. On a desktop without a tray, closing the window quits the app and its popups stop. Either way the agent keeps protecting the computer, and email and webhook alerts still arrive.
+On macOS, closing the window hides it, and Outweir stays in the menu bar so alerts keep arriving. Quit from that icon. On Linux desktops with a tray (KDE, Xfce, Cinnamon, or GNOME with the AppIndicator extension) Outweir puts an icon there, and closing the window sends it to the taskbar; click the icon to bring it back, or quit from its menu. On a desktop without a tray, closing the window quits the app and its popups stop. Either way the agent keeps protecting the computer, and email and webhook alerts still arrive.
 
 The Linux app needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later), on Wayland or X11. The local agent stays locked until you enter an administrator's password, each time the app starts.
 
@@ -74,18 +76,18 @@ Settings lets you customize light and dark palettes, section fonts and sizes, sp
 
 AI chat uses your provider or a discovered local model (Ollama, LM Studio, or llama.cpp). Configure OpenAI, Anthropic, Google, DeepSeek, Kimi, or a compatible endpoint under Settings → AI assistant. Load available models into the searchable dropdown rather than typing their names. Each provider keeps its own endpoint, model, and private API-key-file path; key values and chat history are not saved in preferences. You review the redacted request before sending, and the assistant cannot change protection. Local models are preferred when found unless you have chosen a provider.
 
-The Machines page shows how to let an account on the server use Sluice without giving it root.
+The Machines page shows how to let an account on the server use Outweir without giving it root.
 
 To try it without a server:
 
 ```sh
-cargo run -p sluice-sim -- /tmp/sluice.sock          # busy, empty or trouble
-cd app && SLUICE_SOCKET=/tmp/sluice.sock cargo run
+cargo run -p outweir-sim -- /tmp/outweir.sock          # busy, empty or trouble
+cd app && OUTWEIR_SOCKET=/tmp/outweir.sock cargo run
 ```
 
 ## Development
 
-`./dev.sh sh tests/run.sh` runs everything in Docker. `tests/repo.sh` checks signed package repositories with a throwaway key, and `tests/update.sh` does the same for `sluice update`. `tests/distros.sh` repeats the attack tests on real distro kernels and runs the installed services and the desktop app.
+`./dev.sh sh tests/run.sh` runs everything in Docker. `tests/repo.sh` checks signed package repositories with a throwaway key, and `tests/update.sh` does the same for `outweir update`. `tests/distros.sh` repeats the attack tests on real distro kernels and runs the installed services and the desktop app.
 
 ## Licence
 

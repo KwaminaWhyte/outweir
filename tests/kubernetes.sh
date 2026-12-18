@@ -7,8 +7,8 @@ command -v k3s >/dev/null || curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--
 systemctl start k3s
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ./dist/*.deb >/dev/null 2>&1
 # Rules from an earlier run would stop the image from arriving, and they outlive the agent.
-systemctl stop sluiced
-sluiced unload 2>/dev/null || true
+systemctl stop outweird
+outweird unload 2>/dev/null || true
 for _ in $(seq 60); do k3s kubectl get node 2>/dev/null | grep -q " Ready" && break; sleep 2; done
 for _ in $(seq 60); do k3s kubectl get deployment coredns -n kube-system >/dev/null 2>&1 && break; sleep 2; done
 k3s kubectl rollout status deployment/coredns -n kube-system --timeout=180s >/dev/null
@@ -18,7 +18,7 @@ k3s kubectl create namespace shop >/dev/null
 k3s kubectl create namespace other >/dev/null
 node=$(k3s kubectl get node -o jsonpath='{.items[0].status.addresses[0].address}')
 # The cluster's own traffic is allowed, so that only the pods under test are judged.
-cat >/etc/sluice/sluice.toml <<RULES
+cat >/etc/outweir/outweir.toml <<RULES
 mode = "enforce"
 [[rule]]
 name = "inside the cluster"
@@ -33,7 +33,7 @@ name = "api pods to the internet"
 who = { pod = "shop/api-*" }
 where = { host = "example.com", port = 443, proto = "tcp" }
 RULES
-systemctl restart sluiced
+systemctl restart outweird
 sleep 2
 fails=0
 # The pod stays for two seconds: the agent names the place of a program just after the event, while it still runs.
@@ -55,9 +55,9 @@ try "kubernetes: and again after being recreated" yes shop api-1 https://example
 try "kubernetes: an allowed pod can't go elsewhere" no shop api-2 https://www.iana.org/
 try "kubernetes: another pod in the namespace has no rule" no shop cron-1 https://example.com/
 try "kubernetes: the same name in another namespace has no rule" no other api-1 https://example.com/
-sluice status
-sluice export | grep -q "pod shop/cron-1" && echo "PASS  kubernetes: an incident names the pod" || { echo "FAIL  kubernetes: an incident names the pod"; fails=$((fails + 1)); }
-systemctl stop sluiced
-sluiced unload
+outweir status
+outweir export | grep -q "pod shop/cron-1" && echo "PASS  kubernetes: an incident names the pod" || { echo "FAIL  kubernetes: an incident names the pod"; fails=$((fails + 1)); }
+systemctl stop outweird
+outweird unload
 /usr/local/bin/k3s-killall.sh >/dev/null 2>&1 || true
 [ "$fails" = 0 ] && echo "kubernetes test passed"

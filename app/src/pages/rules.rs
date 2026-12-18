@@ -5,10 +5,10 @@ use gpui_component::{
     input::Textarea,
 };
 use gpui_kit_assets::IconName;
-use sluice_policy::{Config, Proto, Rule};
+use outweir_policy::{Config, Proto, Rule};
 
 use crate::{
-    app::Sluice,
+    app::Outweir,
     kit::{Tokens, code, col, count, empty, icon, page_body, page_head, panel, quiet, row},
 };
 
@@ -50,7 +50,7 @@ fn columns(name: impl IntoElement, who: impl IntoElement, to: impl IntoElement) 
         .child(div().flex_1().min_w_0().child(to))
 }
 
-impl Sluice {
+impl Outweir {
     fn rules_editor(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
         let error = self.edit_error(cx);
         let changed = self.data().is_some_and(|d| d.config != *self.editor.read(cx).value());

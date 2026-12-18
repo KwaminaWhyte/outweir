@@ -5,8 +5,8 @@ mod suggest;
 use std::{net::IpAddr, path::PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
+use outweir_model::{Mode, Severity, is_interpreter};
 use serde::{Deserialize, Serialize};
-use sluice_model::{Mode, Severity, is_interpreter};
 pub use suggest::{Suggestion, suggest, watch_text};
 
 #[derive(Clone, Debug, Deserialize)]
@@ -42,7 +42,7 @@ pub struct Config {
     pub alerts: Alerts,
     /// Off unless present.
     pub ai: Option<Ai>,
-    /// Where `sluice update` looks. Nothing is fetched unless that command is run.
+    /// Where `outweir update` looks. Nothing is fetched unless that command is run.
     pub update: Option<Update>,
 }
 
@@ -394,7 +394,7 @@ mod tests {
             r#"{ host = "db.internal", port = 5432, proto = "tcp" }"#,
         )
         .unwrap();
-        Config::parse(include_str!("../../../packaging/sluice.toml")).unwrap();
+        Config::parse(include_str!("../../../packaging/outweir.toml")).unwrap();
     }
 
     #[test]
@@ -425,7 +425,7 @@ mod tests {
             let text = format!("[alerts.sms]\naccount = \"AC1\"\ntoken_file = \"/a\"\nfrom = \"{from}\"\nto = [\"{to}\"]");
             Config::parse(&format!("mode = \"learn\"\n{text}"))
         };
-        assert!(sms("Sluice", "+15550100123").is_ok());
+        assert!(sms("Outweir", "+15550100123").is_ok());
         assert!(sms("+15550100100", "0244000000").is_err(), "no country code");
         assert!(sms("A name that is too long", "+15550100123").is_err());
         let ai = |t: &str| Config::parse(&format!("mode = \"learn\"\n[ai]\n{t}"));

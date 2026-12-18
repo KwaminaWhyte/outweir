@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sluice v1 threat model</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Outweir v1 threat model</title>
 <style>
 :root{--bg:#f5f7f6;--panel:#fff;--ink:#14211f;--mute:#586863;--line:#d5dedb;--accent:#0b6e66;--soft:#e0efec;--warn:#9a5b00;--warnbg:#fbeed6;--bad:#ad2b21;--badbg:#fae3e0;--ok:#256b3c;--okbg:#e0f0e4}
 @media(prefers-color-scheme:dark){:root{--bg:#0e1615;--panel:#152120;--ink:#e3ecea;--mute:#95a8a3;--line:#293937;--accent:#5cc4b8;--soft:#173532;--warn:#f0b45c;--warnbg:#382a12;--bad:#ff8f84;--badbg:#3d1d1a;--ok:#7fd09a;--okbg:#17331f}}
@@ -22,15 +22,15 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 .fig{overflow-x:auto;margin:20px 0}.fig svg{min-width:760px}
 @media(max-width:860px){.wrap{display:block;padding:24px 16px 80px}nav{position:static;max-height:none;margin-bottom:32px;columns:2}h1{font-size:29px}}
 </style></head>
-<body><div class="wrap"><nav aria-label="Contents"><b>Contents</b><a href="#summary">Summary</a><a href="#assets">What we protect</a><a href="#attackers">Attackers</a><a href="#boundaries">Trust boundaries</a><a href="#threats">Data theft threats</a><a href="#self">Attacks on Sluice</a><a href="#walkthroughs">Walkthroughs</a><a href="#requirements">Security requirements</a><a href="#tests">Attack tests</a><a href="#open">Still unproven</a><a href="#m1">Found and fixed</a><a href="#gaps">Known Linux gaps</a></nav><main>
-<h1>Sluice v1 threat model</h1>
-<p class="lead">What we protect, who attacks it, where Sluice helps, and where it doesn't.</p>
+<body><div class="wrap"><nav aria-label="Contents"><b>Contents</b><a href="#summary">Summary</a><a href="#assets">What we protect</a><a href="#attackers">Attackers</a><a href="#boundaries">Trust boundaries</a><a href="#threats">Data theft threats</a><a href="#self">Attacks on Outweir</a><a href="#walkthroughs">Walkthroughs</a><a href="#requirements">Security requirements</a><a href="#tests">Attack tests</a><a href="#open">Still unproven</a><a href="#m1">Found and fixed</a><a href="#gaps">Known Linux gaps</a></nav><main>
+<h1>Outweir v1 threat model</h1>
+<p class="lead">What we protect, who attacks it, where Outweir helps, and where it doesn't.</p>
 <p class="meta">Draft 1, 17 December 2026. Companion: <a href="spec-v1.html">v1 specification</a>. Review at every milestone and whenever a sensor, privilege or remote channel changes.</p>
 
 <h2 id="summary">Summary</h2>
 <ul><li><b>Strongest against</b> malicious packages, infostealers and compromised services that run without root and send data somewhere new.</li>
 <li><b>Weakest against</b> theft through approved services, attackers with root, and secrets used from someone else's machine.</li>
-<li><b>Biggest risk we add:</b> a root-level agent on every machine. Compromising Sluice or its updates would be worse than having no Sluice.</li></ul>
+<li><b>Biggest risk we add:</b> a root-level agent on every machine. Compromising Outweir or its updates would be worse than having no Outweir.</li></ul>
 
 <h2 id="assets">What we protect</h2>
 <div class="tw"><table><tr><th>Asset</th><th>Examples</th><th>Impact if lost</th></tr>
@@ -38,7 +38,7 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <tr><td>Browser sessions</td><td>Cookies, saved passwords</td><td><span class="t b">Critical</span> can bypass MFA</td></tr>
 <tr><td>Customer data</td><td>Databases, dumps, backups</td><td><span class="t b">Critical</span></td></tr>
 <tr><td>Source code and documents</td><td>Private repos, contracts</td><td><span class="t w">High</span></td></tr>
-<tr><td>Sluice itself</td><td>Rules, event log, alert credentials, update key</td><td><span class="t b">Critical</span> blinds or weaponises the agent</td></tr></table></div>
+<tr><td>Outweir itself</td><td>Rules, event log, alert credentials, update key</td><td><span class="t b">Critical</span> blinds or weaponises the agent</td></tr></table></div>
 
 <h2 id="attackers">Attackers</h2>
 <div class="tw"><table><tr><th>Attacker</th><th>Starting point</th><th>In scope?</th></tr>
@@ -75,7 +75,7 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <tr><td>T10</td><td>Stolen token used from the attacker's computer</td><td>Rotation checklist after a local incident</td><td>Use of the token is invisible to us</td><td><span class="t b">None</span></td></tr>
 <tr><td>T11</td><td>USB drive, AirDrop, screenshots or photos</td><td>None in v1</td><td>Full exposure</td><td><span class="t b">None</span></td></tr></table></div>
 
-<h2 id="self">Attacks on Sluice</h2>
+<h2 id="self">Attacks on Outweir</h2>
 <div class="tw"><table><tr><th>ID</th><th>Threat</th><th>Required control</th></tr>
 <tr><td>S1</td><td>Malicious update reaches every user</td><td>Signed updates with an offline root key, rollback protection, staged release, reproducible Linux builds where practical</td></tr>
 <tr><td>S2</td><td>Malware adds its own allow rule</td><td>OS administrator approval per change, caller identity check, change log, notification</td></tr>
@@ -92,17 +92,17 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <tr><td>S13</td><td>Compromised dependency in our own build</td><td>Locked versions, <code>cargo-deny</code>, few dependencies in the agent, release keys never in general CI</td></tr>
 <tr><td>S14</td><td>Names chosen by an attacker mislead the AI</td><td>Sent as data, no tools, fixed answer format, links removed, always labelled as AI. It can switch a suggested rule off, never on.</td></tr>
 <tr><td>S15</td><td>Another user's lockfile tricks the package check, which runs as root</td><td>Links and pipes refused, size limits, file contents never shown in errors, at most 20 alerts a day</td></tr></table></div>
-<div class="note w"><p><b>S1 and S13 matter most.</b> The December incidents reported at HashiCorp and Redis involved exposure of signing credentials through CI. Sluice's release signing must be separate from its everyday GitHub workflows.</p></div>
+<div class="note w"><p><b>S1 and S13 matter most.</b> The December incidents reported at HashiCorp and Redis involved exposure of signing credentials through CI. Outweir's release signing must be separate from its everyday GitHub workflows.</p></div>
 
 <h2 id="walkthroughs">Walkthroughs</h2>
 <h3>Malicious npm package on a laptop</h3>
-<ol><li>The install script reads <code>~/.aws/credentials</code>. Sluice marks that process tree as sensitive.</li><li>It connects to an unknown host. In Ask or Enforce mode, that is blocked.</li><li>The user sees what was read, that the observed send was blocked, and whether to rotate.</li></ol>
-<p><b>Gap:</b> if it uploads through an approved <code>git</code> process to GitHub, Sluice can flag the sequence but may not block it.</p>
+<ol><li>The install script reads <code>~/.aws/credentials</code>. Outweir marks that process tree as sensitive.</li><li>It connects to an unknown host. In Ask or Enforce mode, that is blocked.</li><li>The user sees what was read, that the observed send was blocked, and whether to rotate.</li></ol>
+<p><b>Gap:</b> if it uploads through an approved <code>git</code> process to GitHub, Outweir can flag the sequence but may not block it.</p>
 <h3>Hacked API server</h3>
 <ol><li>The attacker runs a shell through the API service.</li><li>The shell isn't the approved executable, so its outbound connection fails and raises an alert.</li><li>The user isolates the server while keeping SSH access.</li></ol>
 <p><b>Gap:</b> if the attacker reads data through the API's normal responses, only unusual volume may show it.</p>
 <h3>CI attack like the Bex incident</h3>
-<p>Researchers at <a href="https://socket.dev/blog/bex-compromise">Socket</a> reported that malicious commits exposed secrets through public GitHub Actions logs. <b>Sluice v1 wouldn't have stopped this</b>, because the code ran on a hosted runner and the output used an approved channel. Short-lived credentials, protected workflows and a CI-specific tool are the right controls. We should say so in the product docs.</p>
+<p>Researchers at <a href="https://socket.dev/blog/bex-compromise">Socket</a> reported that malicious commits exposed secrets through public GitHub Actions logs. <b>Outweir v1 wouldn't have stopped this</b>, because the code ran on a hosted runner and the output used an approved channel. Short-lived credentials, protected workflows and a CI-specific tool are the right controls. We should say so in the product docs.</p>
 
 <h2 id="requirements">Security requirements</h2>
 <p>These block a release if unmet.</p>
@@ -138,15 +138,15 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <ul><li><b>Connect first, read later:</b> a program could open its connection, read the secret, then send. Sends are now checked too, including on connections inherited from a parent.</li>
 <li><b>Copied files:</b> a file written by a marked program marks whoever reads it for 10 minutes, including <code>cat secret &gt; copy</code>.</li>
 <li><b>Pipes:</b> <code>curl -d "$(cat secret)"</code> worked, because only <code>cat</code> was marked. Pipes and local sockets now pass the mark on.</li>
-<li><b>Managing servers from the app:</b> the app runs <code>sudo -n sluice rpc</code> over your own SSH, so it opens no port and stores no key. Anyone who takes over that SSH account or that desktop can change the rules or switch to Learn mode. Use a separate account, and keep alerts going somewhere else.</li>
-<li><b>Managing this computer from the Linux app:</b> being logged in isn't enough. The app runs <code>sluice rpc</code> through polkit, which asks for an administrator's password. The app asks once per start and only after a click, so a password window that appears by itself isn't from Sluice. The permission covers that one command. <b>Remaining risk:</b> while the app is unlocked, malware running as you can change the rules by taking over the app or, on X11, its window. Malware could also replace the app's launcher with a fake one and wait for you to unlock it. Close the app when you are done, and keep alerts going somewhere else.</li>
+<li><b>Managing servers from the app:</b> the app runs <code>sudo -n outweir rpc</code> over your own SSH, so it opens no port and stores no key. Anyone who takes over that SSH account or that desktop can change the rules or switch to Learn mode. Use a separate account, and keep alerts going somewhere else.</li>
+<li><b>Managing this computer from the Linux app:</b> being logged in isn't enough. The app runs <code>outweir rpc</code> through polkit, which asks for an administrator's password. The app asks once per start and only after a click, so a password window that appears by itself isn't from Outweir. The permission covers that one command. <b>Remaining risk:</b> while the app is unlocked, malware running as you can change the rules by taking over the app or, on X11, its window. Malware could also replace the app's launcher with a fake one and wait for you to unlock it. Close the app when you are done, and keep alerts going somewhere else.</li>
 <li><b>Local connections:</b> a program could hand a secret to a helper over <code>127.0.0.1</code> instead of a pipe, and the helper sent it out unmarked. Marks now follow TCP and UDP between programs on the same machine.</li>
 <li><b>Old kernels, <code>sendfile</code>:</b> before Linux 6.5, <code>sendfile</code> and <code>splice</code> reached the network without passing the send check, so a program could send a secret on a connection it already had. Found on AlmaLinux 9. Those kernels' own send functions are now watched too.</li>
 <li><b>Links in Linux popups:</b> Linux desktops read popup text as markup, so a program could have put a link in its own name. Names are now escaped.</li>
 <li><b>UDP address checks:</b> programs "connect" a UDP socket to see which address they could reach, without sending anything. Refusing that made some pick an unreachable address. Connected UDP is now judged when data is sent.</li>
 <li><b>Docker ended by mistake:</b> recent Docker opens a packet socket when a container starts. Without BPF LSM, Enforce mode ended Docker. Known network programs are now allowed, and Learn mode lists every other program that does this.</li>
 <li><b>Packet sockets:</b> refused through BPF LSM. Where that is off, the program is ended before it can use the socket.</li>
-<li><b>Held data escaping later:</b> a dropped send stayed queued and could leave once rules were removed. With BPF LSM the send now fails at once. Without it, this risk remains if Sluice is unloaded within minutes of a block.</li>
+<li><b>Held data escaping later:</b> a dropped send stayed queued and could leave once rules were removed. With BPF LSM the send now fails at once. Without it, this risk remains if Outweir is unloaded within minutes of a block.</li>
 <li><b>Restart confusion:</b> hooks from the old agent marked the new agent as a thief. Agents now recognise each other.</li></ul>
 <h2 id="gaps">Known Linux gaps</h2>
 <ul><li>Marks follow pipes and local sockets only between programs in the same login session or the same service. Anything wider would mark log collectors, which read from everyone. So a marked program can still hand data to a helper in another service.</li>
@@ -157,20 +157,20 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <li>The reverse also happens: a program that only starts others and reads their output is marked once one of them reads a secret. In Guard mode it then needs rules for the places it connects to.</li>
 <li>Loopback is allowed by default. A mark follows a local connection only to a program in the same login session or service, like pipes do. So a proxy that runs as its own service, or the Docker socket, can still act as a relay. Connections between containers, and ones whose address is rewritten on the way, such as a published Docker port, aren't followed either.</li>
 <li>DNS tunnelling (T5) is detected, not prevented. A program that read a secret loses name lookups once they look like hidden data, which takes a few lookups, so a short secret can already be gone. Lookups made for a program by a system service such as <code>nss-resolve</code> are seen as that service's own. DNS over HTTPS is an ordinary connection and follows the normal rules.</li>
-<li>Connections and packet sockets opened before Sluice first started aren't controlled. Open packet sockets are reported in <code>sluice status</code>.</li>
+<li>Connections and packet sockets opened before Outweir first started aren't controlled. Open packet sockets are reported in <code>outweir status</code>.</li>
 <li>Log shippers that read a marked service's log may be blocked in Guard mode unless their destination has a rule.</li>
-<li>x86 kernels were tested in emulation only, not on real hardware. Arm kernels before 6.4 can't run Sluice, except RHEL 9's: the agent refuses to start and says so.</li>
+<li>x86 kernels were tested in emulation only, not on real hardware. Arm kernels before 6.4 can't run Outweir, except RHEL 9's: the agent refuses to start and says so.</li>
 <li>Before Linux 6.5, a refused <code>sendfile</code> or <code>splice</code> can't fail at once, even with BPF LSM. The data is queued and its packets are dropped, so the risk of held data escaping later applies to it.</li>
 <li>A newly created secret file isn't watched for up to 5 seconds.</li>
-<li>Upload warnings come after the fact, once a program passes 100 MB in an hour to one place. Slow uploads, or uploads split across many places, stay under it. An approved destination isn't judged until it has a day of history. Replies to incoming connections aren't counted, and neither are connections opened before Sluice first started.</li>
+<li>Upload warnings come after the fact, once a program passes 100 MB in an hour to one place. Slow uploads, or uploads split across many places, stay under it. An approved destination isn't judged until it has a day of history. Replies to incoming connections aren't counted, and neither are connections opened before Outweir first started.</li>
 <li>A container rule covers everything in that container, not one program. Names that only exist inside Docker's own DNS can't be used as <code>host</code>, because a program in the container could fake the answer. Use <code>container</code> instead.</li>
 <li>A pod rule (<code>who = { pod = "shop/api-*" }</code>) covers every container in the pod, and works on the node where the agent runs. The agent reads pod names from the folders the kubelet keeps in <code>/var/log/pods</code>, which only root can write; it never talks to the cluster. So whoever may create pods in a namespace can give one a name that a rule allows, just as whoever may start containers can. Pods can't be named as a destination, because their addresses aren't in those folders: use <code>net</code> with the cluster's ranges. A pod deeper than eight groups from the top, which takes several layers of nested containers, isn't matched.</li>
 <li>The service or container shown for a program is found just after the event, so one that lived for a moment can be missing. Services that a user runs themselves aren't named, because users can choose any name.</li>
 <li>The package shown for an incident is judged by the folder its files are in. Malware can run from another package's folder, so treat it as a lead.</li>
-<li><b>Ask mode relies on judgement:</b> someone who allows everything is not protected. Sluice offers no quick yes for a program that read a secret, for a place data was stolen to, for interpreters without a service, or for programs in folders others can write to. At most 20 questions are open at once; more are reported as incidents.</li>
+<li><b>Ask mode relies on judgement:</b> someone who allows everything is not protected. Outweir offers no quick yes for a program that read a secret, for a place data was stolen to, for interpreters without a service, or for programs in folders others can write to. At most 20 questions are open at once; more are reported as incidents.</li>
 <li><b>Package repositories:</b> the signed index holds every package's hash, so the packages carry no signature of their own. The apt index expires after 90 days. dnf has no expiry, so someone who controls the download server can keep offering an old version there. No repository is published yet.</li>
 <li>The daily limit for texts starts again when the agent restarts. An attacker who causes many critical incidents can use it up, so a text isn't the only channel to set up. Texts were tested against a stand-in for Twilio, not the real service.</li>
-<li>A rule by name allows an address once the agent has seen a lookup answer it, which takes a few milliseconds. A program that connects faster than that to an address nobody used before is refused once in Enforce mode, and succeeds when it tries again. Sluice's own package check retries.</li>
+<li>A rule by name allows an address once the agent has seen a lookup answer it, which takes a few milliseconds. A program that connects faster than that to an address nobody used before is refused once in Enforce mode, and succeeds when it tries again. Outweir's own package check retries.</li>
 <li>A service or container that starts is recognised within about 100 ms. A connection made sooner can be refused in Enforce mode.</li>
 <li>The AI can still be wrong or talked into a misleading explanation. The recorded facts are always shown above it.</li>
 <li>The package check knows only what is in lockfiles and public lists, so a new malicious package is missed until someone reports it.</li>

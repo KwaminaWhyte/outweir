@@ -1,5 +1,5 @@
 [package]
-name = "sluice-alert"
+name = "outweir-alert"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,8 +9,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-sluice-model.workspace = true
-sluice-policy.workspace = true
+outweir-model.workspace = true
+outweir-policy.workspace = true
 anyhow.workspace = true
 base64.workspace = true
 hmac.workspace = true

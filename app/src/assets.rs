@@ -43,7 +43,7 @@ impl AssetSource for Assets {
         if path == "flow.svg" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/flow.svg"))));
         }
-        if path == "sluice-icon.png" {
+        if path == "outweir-icon.png" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../../packaging/macos/icon.png"))));
         }
         match Ours.load(path)? {
@@ -65,6 +65,6 @@ pub fn fonts(cx: &mut gpui::App) {
         Cow::Borrowed(include_bytes!("../assets/fonts/Manrope-SemiBold.ttf")),
         Cow::Borrowed(include_bytes!("../assets/fonts/Manrope-Bold.ttf")),
     ]) {
-        eprintln!("could not load the Sluice typeface: {error}");
+        eprintln!("could not load the Outweir typeface: {error}");
     }
 }

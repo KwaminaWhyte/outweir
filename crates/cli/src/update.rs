@@ -1,4 +1,4 @@
-//! `sluice update` installs a newer Sluice after checking its signatures. `sluice release` is for whoever publishes one.
+//! `outweir update` installs a newer Outweir after checking its signatures. `outweir release` is for whoever publishes one.
 use std::{
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
@@ -7,21 +7,21 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use sluice_policy::Config;
-use sluice_update::{Keys, ROOT_KEYS, Release, Seen, describe, download, new_key, read, sign_keys, sign_release, verify};
+use outweir_policy::Config;
+use outweir_update::{Keys, ROOT_KEYS, Release, Seen, describe, download, new_key, read, sign_keys, sign_release, verify};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const STATE: &str = "/var/lib/sluice";
+const STATE: &str = "/var/lib/outweir";
 const HELP: &str = "\
-For whoever publishes Sluice. Updates are checked against two keys.
+For whoever publishes Outweir. Updates are checked against two keys.
 
-sluice release key FILE
+outweir release key FILE
     Makes a key, writes the private half to FILE and prints the public half.
     Make a root key and a release key. Keep the root key off any machine that is online.
-sluice release keys ROOT_KEY DAYS PUBLIC_KEY... >keys.json
+outweir release keys ROOT_KEY DAYS PUBLIC_KEY... >keys.json
     Signs the list of release keys with the root key. Do this again before DAYS have passed,
     or at once when a release key is lost.
-sluice release sign RELEASE_KEY keys.json VERSION SHARE DAYS PACKAGE... >release.json
+outweir release sign RELEASE_KEY keys.json VERSION SHARE DAYS PACKAGE... >release.json
     Signs a release. SHARE is how many machines in 100 are offered it; raise it in steps.
     Serve release.json beside the package files, and sign again before DAYS have passed.";
 
@@ -60,7 +60,7 @@ pub fn release(args: &[String]) -> Result<()> {
         }
         ["sign", key, keys, version, share, until, ref files @ ..] if !files.is_empty() => {
             let keys: (String, String) =
-                serde_json::from_str(&std::fs::read_to_string(keys)?).context("that isn't a file made by `sluice release keys`")?;
+                serde_json::from_str(&std::fs::read_to_string(keys)?).context("that isn't a file made by `outweir release keys`")?;
             let release = Release {
                 version: version.into(),
                 sequence: now()?,
@@ -99,7 +99,7 @@ fn remember(seen: Seen) -> Result<()> {
 pub fn run(args: &[String]) -> Result<()> {
     let install = args.iter().any(|a| a == "--install");
     let anyway = args.iter().any(|a| a == "--now");
-    let path = std::env::var("SLUICE_CONFIG").unwrap_or_else(|_| super::CONFIG.into());
+    let path = std::env::var("OUTWEIR_CONFIG").unwrap_or_else(|_| super::CONFIG.into());
     let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read {path}. Updates need root"))?;
     let from = Config::parse(&text)?
         .update
@@ -114,24 +114,24 @@ pub fn run(args: &[String]) -> Result<()> {
     remember(seen)?;
     let new = &release.version;
     if !release.newer_than(VERSION)? {
-        println!("Sluice {VERSION} is the newest.");
+        println!("Outweir {VERSION} is the newest.");
         return Ok(());
     }
     let machine = std::fs::read_to_string("/etc/machine-id").unwrap_or_default();
     if !anyway && !release.reached(machine.trim()) {
-        println!("Sluice {new} is going out in stages and hasn't reached this machine. Add --now to skip the wait.");
+        println!("Outweir {new} is going out in stages and hasn't reached this machine. Add --now to skip the wait.");
         return Ok(());
     }
     if !install {
-        println!("Sluice {new} is available. This is {VERSION}. Install it with `sluice update --install`.");
+        println!("Outweir {new} is available. This is {VERSION}. Install it with `outweir update --install`.");
         return Ok(());
     }
-    let packages: Vec<(&str, &str)> = ["sluice", "sluice-desktop"]
+    let packages: Vec<(&str, &str)> = ["outweir", "outweir-desktop"]
         .into_iter()
         .filter_map(|p| Some((p, installed(p)?)))
         .collect();
     let Some((_, kind)) = packages.first().copied() else {
-        bail!("Sluice wasn't installed from a package here, so there is nothing to replace");
+        bail!("Outweir wasn't installed from a package here, so there is nothing to replace");
     };
     let dir = Path::new(STATE).join("update");
     let _ = std::fs::remove_dir_all(&dir);
@@ -152,11 +152,11 @@ pub fn run(args: &[String]) -> Result<()> {
             .args(&files)
             .status()
             .with_context(|| format!("cannot run {program}"))?;
-        ensure!(status.success(), "{program} could not install Sluice {new}");
+        ensure!(status.success(), "{program} could not install Outweir {new}");
         Ok(())
     });
     let _ = std::fs::remove_dir_all(&dir);
     done?;
-    println!("Sluice {new} is installed.");
+    println!("Outweir {new} is installed.");
     Ok(())
 }

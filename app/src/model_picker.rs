@@ -1,10 +1,10 @@
 //! A searchable catalog of actual provider model IDs, loaded without sending chat content.
-use crate::{app::Sluice, chat, preferences::AiProvider, settings::SettingsState};
+use crate::{app::Outweir, chat, preferences::AiProvider, settings::SettingsState};
 use anyhow::Result;
 use futures::channel::oneshot;
 use gpui::{App, AppContext, Context, Entity, SharedString, Subscription, Window};
 use gpui_component::select::{SearchableVec, SelectEvent, SelectState};
-use sluice_policy::Ai;
+use outweir_policy::Ai;
 use std::io::{Read, Write};
 
 pub type Source = (AiProvider, String, String);
@@ -19,7 +19,7 @@ pub struct ModelPicker {
     _watch: Subscription,
 }
 impl ModelPicker {
-    pub fn new(model: &str, source: Source, window: &mut Window, cx: &mut Context<Sluice>) -> Self {
+    pub fn new(model: &str, source: Source, window: &mut Window, cx: &mut Context<Outweir>) -> Self {
         let choices: Vec<String> = if model.is_empty() { vec![] } else { vec![model.into()] };
         let select = cx.new(|cx| {
             let items = choices.iter().cloned().map(SharedString::from).collect::<Vec<_>>();
@@ -57,7 +57,7 @@ fn source_of(settings: &SettingsState, cx: &App) -> Source {
         settings.value("ai_key_file", cx).trim().into(),
     )
 }
-impl Sluice {
+impl Outweir {
     pub fn reset_model_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let model = self.settings.value("ai_model", cx);
         self.settings.models = ModelPicker::new(&model, source_of(&self.settings, cx), window, cx);
@@ -146,7 +146,7 @@ pub fn worker() -> Result<()> {
     let ai: Ai = serde_json::from_str(&input)?;
     let result = (|| -> Result<Vec<String>> {
         let key = ai.key_file.as_ref().map(chat::read_key).transpose()?;
-        sluice_ai::models(&ai, key.as_deref())
+        outweir_ai::models(&ai, key.as_deref())
     })()
     .map_err(|e| e.to_string());
     std::io::stdout().write_all(&serde_json::to_vec(&result)?)?;

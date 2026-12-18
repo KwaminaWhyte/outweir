@@ -1,8 +1,8 @@
 # Read by packaging/linux/build.sh.
-name: sluice
+name: outweir
 arch: ${ARCH}
 version: ${VERSION}
-maintainer: Sluice contributors <noreply@github.com>
+maintainer: Outweir contributors <noreply@github.com>
 homepage: https://github.com/KwaminaWhyte/sluice
 description: |
   Stops programs sending data to places you haven't approved.
@@ -11,15 +11,15 @@ description: |
 license: Apache-2.0 AND GPL-2.0-only
 section: admin
 contents:
-  - { src: target-linux/sluiced, dst: /usr/bin/sluiced, file_info: { mode: 0755 } }
-  - { src: target-linux/sluice, dst: /usr/bin/sluice, file_info: { mode: 0755 } }
-  - { src: packaging/sluiced.service, dst: /usr/lib/systemd/system/sluiced.service }
-  - { src: packaging/sluice-packages.service, dst: /usr/lib/systemd/system/sluice-packages.service }
-  - { src: packaging/sluice-packages.timer, dst: /usr/lib/systemd/system/sluice-packages.timer }
+  - { src: target-linux/outweird, dst: /usr/bin/outweird, file_info: { mode: 0755 } }
+  - { src: target-linux/outweir, dst: /usr/bin/outweir, file_info: { mode: 0755 } }
+  - { src: packaging/outweird.service, dst: /usr/lib/systemd/system/outweird.service }
+  - { src: packaging/outweir-packages.service, dst: /usr/lib/systemd/system/outweir-packages.service }
+  - { src: packaging/outweir-packages.timer, dst: /usr/lib/systemd/system/outweir-packages.timer }
   # Kept when the package is upgraded.
-  - { src: packaging/sluice.toml, dst: /etc/sluice/sluice.toml, type: config|noreplace, file_info: { mode: 0600 } }
-  - { src: LICENSE, dst: /usr/share/doc/sluice/LICENSE }
-  - { src: crates/sensor-linux/bpf/LICENSE, dst: /usr/share/doc/sluice/LICENSE.bpf }
+  - { src: packaging/outweir.toml, dst: /etc/outweir/outweir.toml, type: config|noreplace, file_info: { mode: 0600 } }
+  - { src: LICENSE, dst: /usr/share/doc/outweir/LICENSE }
+  - { src: crates/sensor-linux/bpf/LICENSE, dst: /usr/share/doc/outweir/LICENSE.bpf }
 scripts:
   postinstall: packaging/linux/after-install.sh
   preremove: packaging/linux/before-remove.sh

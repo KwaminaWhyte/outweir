@@ -1,7 +1,7 @@
 //! Tells whether something that was seen has a rule by now, so people aren't asked about it twice.
 use std::{net::IpAddr, path::Path};
 
-use sluice_model::{CONTAINER, POD, pod_matches};
+use outweir_model::{CONTAINER, POD, pod_matches};
 
 use crate::{Config, Rule, parse_net, suggest::parts};
 
@@ -98,6 +98,6 @@ mod tests {
         );
         let all = rule("{ any = true }", "{ net = \"0.0.0.0/0\" }");
         assert!(all.covers("/x", "", "203.0.113.1:1 (udp)"));
-        assert!(!all.covers("/x", "", "[2001:db8::1]:1 (udp)") && !all.covers("/x", "", sluice_model::RAW_SOCKET));
+        assert!(!all.covers("/x", "", "[2001:db8::1]:1 (udp)") && !all.covers("/x", "", outweir_model::RAW_SOCKET));
     }
 }

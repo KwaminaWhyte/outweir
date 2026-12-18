@@ -1,12 +1,12 @@
 [Unit]
-Description=Sluice check for malicious packages
-After=network-online.target sluiced.service
+Description=Outweir check for malicious packages
+After=network-online.target outweird.service
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/sluice packages --daily
-CacheDirectory=sluice
+ExecStart=/usr/bin/outweir packages --daily
+CacheDirectory=outweir
 CacheDirectoryMode=0700
 Nice=10
 IOSchedulingClass=idle

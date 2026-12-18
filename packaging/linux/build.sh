@@ -11,12 +11,12 @@ desktop) config=desktop.yaml out=dist/desktop ;;
 esac
 mkdir -p target-linux "$out"
 if [ "$config" = nfpm.yaml ]; then
-  ./dev.sh sh -c 'cargo build --release --workspace --quiet && cp /target/release/sluiced /target/release/sluice /src/target-linux/ && dpkg --print-architecture >/src/target-linux/arch
+  ./dev.sh sh -c 'cargo build --release --workspace --quiet && cp /target/release/outweird /target/release/outweir /src/target-linux/ && dpkg --print-architecture >/src/target-linux/arch
     # RHEL 9 has glibc 2.34, the oldest that nfpm.yaml allows.
-    newest=$(objdump -T /target/release/sluiced /target/release/sluice | grep -oE "GLIBC_[0-9.]+" | cut -d_ -f2 | sort -V | tail -1)
+    newest=$(objdump -T /target/release/outweird /target/release/outweir | grep -oE "GLIBC_[0-9.]+" | cut -d_ -f2 | sort -V | tail -1)
     [ "$(printf "%s\n2.34\n" "$newest" | sort -V | tail -1)" = 2.34 ] || { echo "the programs need glibc $newest"; exit 1; }'
 else
-  APP=1 ./dev.sh sh -c 'cargo build --release --locked --quiet && cp /target/release/sluice-app /src/target-linux/ && dpkg --print-architecture >/src/target-linux/arch
+  APP=1 ./dev.sh sh -c 'cargo build --release --locked --quiet && cp /target/release/outweir-app /src/target-linux/ && dpkg --print-architecture >/src/target-linux/arch
     for s in 128 256 512; do convert /src/packaging/macos/icon.png -resize ${s}x$s /src/target-linux/icon-$s.png; done'
 fi
 for kind in deb rpm; do

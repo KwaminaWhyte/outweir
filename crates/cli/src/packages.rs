@@ -1,17 +1,17 @@
-//! `sluice packages`: runs as any user and works without the agent.
+//! `outweir packages`: runs as any user and works without the agent.
 use std::path::{Path, PathBuf};
 
 use crate::CONFIG;
 use anyhow::{Context, Result, bail, ensure};
-use sluice_packages::{Database, Ecosystem, Finding, Level, Outdated, System, check, find};
-use sluice_policy::Config;
-use sluice_protocol::{ExploitedPackage, MaliciousPackage, Request, Response};
+use outweir_packages::{Database, Ecosystem, Finding, Level, Outdated, System, check, find};
+use outweir_policy::Config;
+use outweir_protocol::{ExploitedPackage, MaliciousPackage, Request, Response};
 
 /// One hostile lockfile could name every malicious package there is.
 const MOST_REPORTS: usize = 20;
 
 fn cache() -> Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("SLUICE_CACHE") {
+    if let Some(dir) = std::env::var_os("OUTWEIR_CACHE") {
         return Ok(dir.into());
     }
     // Set by systemd for the daily check.
@@ -21,7 +21,7 @@ fn cache() -> Result<PathBuf> {
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
     Ok(home
         .join(if cfg!(target_os = "macos") { "Library/Caches" } else { ".cache" })
-        .join("sluice"))
+        .join("outweir"))
 }
 
 fn level(l: Level) -> &'static str {

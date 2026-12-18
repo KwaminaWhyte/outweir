@@ -1,11 +1,11 @@
-# Sluice for servers. Start in "learn", review `sluice learned`, then move to
-# "guard" or "enforce". Apply changes with `sluice apply FILE`.
+# Outweir for servers. Start in "learn", review `outweir learned`, then move to
+# "guard" or "enforce". Apply changes with `outweir apply FILE`.
 mode = "learn"
 
 # Folders searched for lockfiles once a day. These are the defaults.
 # package_paths = ["/srv", "/opt", "/var/www", "/home", "/root"]
 
-# Programs trusted to use raw or packet sockets, which bypass every other rule. `sluice learned`
+# Programs trusted to use raw or packet sockets, which bypass every other rule. `outweir learned`
 # lists the ones that do. On kernels without BPF LSM, Enforce mode ends any other program that opens
 # a packet socket. Setting this replaces the defaults: DHCP clients, NetworkManager,
 # wpa_supplicant, keepalived, systemd-networkd, Docker and Podman.
@@ -38,16 +38,16 @@ mode = "learn"
 # The daily package check downloads public lists. In enforce mode it needs these rules.
 # [[rule]]
 # name  = "package lists"
-# who   = { exe = "/usr/bin/sluice" }
+# who   = { exe = "/usr/bin/outweir" }
 # where = { host = "osv-vulnerabilities.storage.googleapis.com", port = 443, proto = "tcp" }
 # [[rule]]
 # name  = "exploited list"
-# who   = { exe = "/usr/bin/sluice" }
+# who   = { exe = "/usr/bin/outweir" }
 # where = { host = "www.cisa.gov", port = 443, proto = "tcp" }
 # On Fedora, also:
 # [[rule]]
 # name  = "Fedora updates"
-# who   = { exe = "/usr/bin/sluice" }
+# who   = { exe = "/usr/bin/outweir" }
 # where = { host = "dl.fedoraproject.org", port = 443, proto = "tcp" }
 
 [[watch]]
@@ -73,7 +73,7 @@ path = "/home/*/.kube/config"
 [[watch]]
 path = "/home/*/.npmrc"
 
-# Optional AI help for `sluice explain` and `sluice suggest --ai`. You see what is sent first.
+# Optional AI help for `outweir explain` and `outweir suggest --ai`. You see what is sent first.
 # Secret values and file contents are never sent. A model on this machine keeps everything local:
 # [ai]
 # provider = "openai-compatible"
@@ -82,31 +82,31 @@ path = "/home/*/.npmrc"
 #
 # [ai]
 # provider = "anthropic"
-# key_file = "/etc/sluice/ai.key"
+# key_file = "/etc/outweir/ai.key"
 
 # [alerts.webhook]
-# url = "https://example.com/sluice"
-# secret_file = "/etc/sluice/webhook.key"
+# url = "https://example.com/outweir"
+# secret_file = "/etc/outweir/webhook.key"
 
 # [alerts.email]
 # host = "smtp.example.com"
 # port = 465
 # tls = "tls"
-# from = "sluice@example.com"
+# from = "outweir@example.com"
 # to = ["you@example.com"]
-# user = "sluice@example.com"
-# password_file = "/etc/sluice/smtp.password"
+# user = "outweir@example.com"
+# password_file = "/etc/outweir/smtp.password"
 
 # Texts through your own Twilio account, which charges for them. Only critical incidents, and at most 10 a day to each number.
 # [alerts.sms]
 # account = "ACxxxxxxxx"
-# token_file = "/etc/sluice/sms.token"
+# token_file = "/etc/outweir/sms.token"
 # from = "+15550100100"
 # to = ["+15550100123"]
 # max_per_day = 10
 
-# `sluice update` looks here for a newer Sluice, and only when you run it. Not needed if Sluice came from a signed
-# apt or dnf repository. In enforce mode it also needs a rule for /usr/bin/sluice to reach the address.
+# `outweir update` looks here for a newer Outweir, and only when you run it. Not needed if Outweir came from a signed
+# apt or dnf repository. In enforce mode it also needs a rule for /usr/bin/outweir to reach the address.
 # [update]
-# url  = "https://updates.example.com/sluice"
+# url  = "https://updates.example.com/outweir"
 # keys = ["the publisher's root key"]

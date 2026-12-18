@@ -9,7 +9,7 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 
-use crate::app::Sluice;
+use crate::app::Outweir;
 
 /// Drawn by `packaging/macos/icon.py`.
 const ICON: &[u8] = include_bytes!("tray.rgba");
@@ -27,13 +27,13 @@ impl Tray {
         let menu = Menu::with_items(&[
             &line,
             &PredefinedMenuItem::separator(),
-            &MenuItem::with_id("open", "Open Sluice", true, None),
-            &MenuItem::with_id("quit", "Quit Sluice", true, None),
+            &MenuItem::with_id("open", "Open Outweir", true, None),
+            &MenuItem::with_id("quit", "Quit Outweir", true, None),
         ])?;
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
             .with_icon_templated(Icon::from_rgba(ICON.to_vec(), SIDE, SIDE)?)
-            .with_tooltip("Sluice")
+            .with_tooltip("Outweir")
             .build()?;
         Ok(Self {
             icon,
@@ -52,7 +52,7 @@ impl Tray {
     }
 }
 
-pub fn start(view: &Entity<Sluice>, cx: &mut App) -> Result<()> {
+pub fn start(view: &Entity<Outweir>, cx: &mut App) -> Result<()> {
     let mut tray = Tray::new()?;
     tray.show(view.read(cx).headline());
     cx.observe(view, move |view, cx| tray.show(view.read(cx).headline())).detach();

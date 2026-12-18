@@ -1,5 +1,5 @@
 [package]
-name = "sluice-protocol"
+name = "outweir-protocol"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,5 +9,5 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-sluice-model.workspace = true
+outweir-model.workspace = true
 serde.workspace = true

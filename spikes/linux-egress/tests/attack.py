@@ -1,9 +1,9 @@
 """M0 attack tests. Uses fake secrets and local receivers only. Run with ./test.sh."""
 import json, os, shutil, socket, subprocess, sys, threading, time
 
-BIN = "/target/release/sluice-linux-spike"
-CG = "/sys/fs/cgroup/sluice-test"
-PIN = "/sys/fs/bpf/sluice"
+BIN = "/target/release/outweir-linux-spike"
+CG = "/sys/fs/cgroup/outweir-test"
+PIN = "/sys/fs/bpf/outweir"
 BAD, GOOD = 9001, 9002
 got = {}
 results = []

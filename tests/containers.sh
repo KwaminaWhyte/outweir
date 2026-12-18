@@ -7,7 +7,7 @@ apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker.io >/dev/null 2>&1
 docker pull -q nginx:alpine
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ./dist/*.deb >/dev/null 2>&1
-cat >/etc/sluice/sluice.toml <<'RULES'
+cat >/etc/outweir/outweir.toml <<'RULES'
 mode = "enforce"
 [[rule]]
 name = "api to database"
@@ -18,7 +18,7 @@ name = "api to the internet"
 who = { container = "shop-api-*" }
 where = { host = "example.com", port = 443, proto = "tcp" }
 RULES
-systemctl restart sluiced
+systemctl restart outweird
 sleep 2
 docker run -d --name shop-db-1 nginx:alpine >/dev/null
 db=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' shop-db-1)
@@ -34,8 +34,8 @@ try "docker: and again after being recreated" yes shop-api-1 "http://$db/"
 try "docker: a name in a rule works inside a container" yes shop-api-2 https://example.com/
 try "docker: another container can't reach the database" no shop-cron-1 "http://$db/"
 try "docker: an allowed container can't go elsewhere" no shop-api-1 https://www.iana.org/
-sluice status
+outweir status
 docker rm -f shop-db-1 >/dev/null
-systemctl stop sluiced
-sluiced unload
+systemctl stop outweird
+outweird unload
 [ "$fails" = 0 ] && echo "container test passed"

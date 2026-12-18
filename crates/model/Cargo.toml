@@ -1,5 +1,5 @@
 [package]
-name = "sluice-model"
+name = "outweir-model"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

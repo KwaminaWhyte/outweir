@@ -1,5 +1,5 @@
 [package]
-name = "sluice-correlate"
+name = "outweir-correlate"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,4 +9,4 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-sluice-model.workspace = true
+outweir-model.workspace = true

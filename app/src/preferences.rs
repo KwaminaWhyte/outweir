@@ -365,12 +365,12 @@ fn path() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
-    let dir = std::env::var_os("SLUICE_APP_DIR").map(PathBuf::from).or_else(|| {
+    let dir = std::env::var_os("OUTWEIR_APP_DIR").map(PathBuf::from).or_else(|| {
         let home = PathBuf::from(std::env::var_os("HOME")?);
         Some(home.join(if cfg!(target_os = "macos") {
-            "Library/Application Support/Sluice"
+            "Library/Application Support/Outweir"
         } else {
-            ".config/sluice"
+            ".config/outweir"
         }))
     })?;
     Some(dir.join("preferences.json"))
@@ -394,7 +394,7 @@ mod tests {
         let mut p = Preferences::default();
         p.appearance.typography.body_size = 17.;
         p.appearance.dark.accent = "#10aabb".into();
-        let path = std::env::temp_dir().join(format!("sluice-prefs-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("outweir-prefs-{}.json", std::process::id()));
         p.save_to(&path).unwrap();
         assert_eq!(Preferences::load_from(&path).unwrap(), p);
         fs::remove_file(path).unwrap();

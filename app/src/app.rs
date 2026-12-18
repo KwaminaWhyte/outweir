@@ -15,10 +15,10 @@ use gpui_component::{
     button::ButtonVariant,
     input::{InputEvent, InputState, TextareaState},
 };
-use sluice_client::Target;
-use sluice_model::{Incident, Mode, Severity};
-use sluice_policy::{Config, suggest};
-use sluice_protocol::{Learned, Question};
+use outweir_client::Target;
+use outweir_model::{Incident, Mode, Severity};
+use outweir_policy::{Config, suggest};
+use outweir_protocol::{Learned, Question};
 
 use crate::{
     kit::count,
@@ -196,7 +196,7 @@ pub fn popup_for(id: usize, machine: &str, new: &[&Question]) -> Option<SystemNo
     } else {
         (
             format!("{machine}: {} blocked", count(new.len(), "connection")),
-            "Open Sluice to allow them or keep them blocked.".into(),
+            "Open Outweir to allow them or keep them blocked.".into(),
             vec![],
         )
     };
@@ -213,7 +213,7 @@ pub fn is_open(i: &Incident) -> bool {
     i.severity == Severity::Critical && !i.resolved
 }
 
-pub struct Sluice {
+pub struct Outweir {
     pub focus: gpui::FocusHandle,
     pub machines: Vec<Machine>,
     pub current: usize,
@@ -250,7 +250,7 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-impl Sluice {
+impl Outweir {
     pub fn new(targets: Vec<Target>, start: Start, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (out, mut news) = unbounded();
         cx.spawn(async move |this, cx| {
@@ -666,7 +666,7 @@ impl Sluice {
                 self.connect(Target::Ssh(host));
                 // macOS asks for permission at the first popup, and that must not cost a real alert.
                 if known.is_empty() {
-                    popup(cx, "Sluice is watching", "Critical incidents will pop up here.");
+                    popup(cx, "Outweir is watching", "Critical incidents will pop up here.");
                 }
                 self.host_error = None;
                 self.adding_machine = false;

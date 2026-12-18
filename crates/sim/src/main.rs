@@ -1,5 +1,5 @@
 //! Pretends to be an agent, so the app can be built and tested on any machine.
-//! Usage: sluice-sim SOCKET [busy|empty|trouble]
+//! Usage: outweir-sim SOCKET [busy|empty|trouble]
 use std::{
     collections::HashSet,
     io::{BufRead, BufReader, Write},
@@ -9,10 +9,10 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use sluice_model::{Mode, suspect};
-use sluice_policy::{Config, suggest};
-use sluice_protocol::{Learned, Request, Response, Status};
-use sluice_sim::Story;
+use outweir_model::{Mode, suspect};
+use outweir_policy::{Config, suggest};
+use outweir_protocol::{Learned, Request, Response, Status};
+use outweir_sim::Story;
 
 struct Sim {
     story: Story,
@@ -36,7 +36,7 @@ impl Sim {
         // As in the agent, a second change keeps the original safe point.
         let (mode, config) = self.undo.take().map_or(old, |(m, c, _)| (m, c));
         self.undo = Some((mode, config, Instant::now() + Duration::from_secs(s)));
-        Response::Done(format!("Active. Run `sluice confirm` within {s} seconds to keep it."))
+        Response::Done(format!("Active. Run `outweir confirm` within {s} seconds to keep it."))
     }
 
     fn go_back(&mut self) {
@@ -147,7 +147,7 @@ fn serve(mut stream: UnixStream, sim: &Mutex<Sim>) -> Result<()> {
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
-    let socket = args.next().context("usage: sluice-sim SOCKET [busy|empty|trouble]")?;
+    let socket = args.next().context("usage: outweir-sim SOCKET [busy|empty|trouble]")?;
     let story = Story::named(args.next().as_deref().unwrap_or("busy"))?;
     let _ = std::fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket)?;

@@ -1,5 +1,5 @@
 [package]
-name = "sluice-update"
+name = "outweir-update"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

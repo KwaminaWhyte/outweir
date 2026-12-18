@@ -5,11 +5,11 @@ use gpui_component::{
     checkbox::Checkbox,
 };
 use gpui_kit_assets::IconName;
-use sluice_model::RAW_SOCKET;
-use sluice_policy::suggest;
+use outweir_model::RAW_SOCKET;
+use outweir_policy::suggest;
 
 use crate::{
-    app::{ConnectionView, Sluice, row_of, short},
+    app::{ConnectionView, Outweir, row_of, short},
     kit::{Tokens, Tone, code, col, count, empty, heading, page_body, page_head, panel, quiet, row, rows, tag},
     link::{Job, Snapshot},
     motion::enter,
@@ -25,7 +25,7 @@ fn columns(tick: impl IntoElement, program: impl IntoElement, dest: impl IntoEle
         .child(div().w(px(72.)).flex_none().flex().justify_end().child(seen))
 }
 
-impl Sluice {
+impl Outweir {
     pub fn connections_page(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
         let Some(d) = self.data() else { return col() };
         let tabs = row().gap_2().children(

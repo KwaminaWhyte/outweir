@@ -4,10 +4,10 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 use gpui_kit_assets::IconName;
-use sluice_model::{Exposure, Incident, Mode, Severity};
+use outweir_model::{Exposure, Incident, Mode, Severity};
 
 use crate::{
-    app::{IncidentFilter, Sluice, is_open, now, short},
+    app::{IncidentFilter, Outweir, is_open, now, short},
     kit::{READ, Tokens, Tone, ago, bytes, code, col, count, empty, heading, icon, mark, quiet, row, rows, tag},
     motion::enter,
 };
@@ -81,7 +81,7 @@ fn lines(items: &[String], t: Tokens) -> Div {
     rows(items.iter().map(|text| div().px_4().py(px(10.)).child(code(text.clone(), t))), t)
 }
 
-impl Sluice {
+impl Outweir {
     fn incident_detail(&self, i: &Incident, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let tone = match i.exposure {
             Some(Exposure::Likely) => Tone::Bad,

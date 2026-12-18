@@ -1,4 +1,4 @@
-//! Draws every page without opening a window. `SLUICE_SHOTS=folder` saves the pictures to look at.
+//! Draws every page without opening a window. `OUTWEIR_SHOTS=folder` saves the pictures to look at.
 use std::{
     cell::RefCell,
     path::PathBuf,
@@ -15,13 +15,13 @@ use gpui::{
     Window, WindowAppearance, point, px, size,
 };
 use gpui_component::Root;
-use sluice_client::Target;
-use sluice_model::Mode;
-use sluice_protocol::{Learned, Status};
-use sluice_sim::Story;
+use outweir_client::Target;
+use outweir_model::Mode;
+use outweir_protocol::{Learned, Status};
+use outweir_sim::Story;
 
 use crate::{
-    app::{ConnectionView, IncidentFilter, Page, Sluice, is_open, row_of},
+    app::{ConnectionView, IncidentFilter, Outweir, Page, is_open, row_of},
     assets::Assets,
     kit::Tokens,
     link::{Job, News, Snapshot},
@@ -65,7 +65,7 @@ fn picture(story: Story, age: u64) -> Snapshot {
                 place: (*place).into(),
                 dest: (*d).into(),
                 count: *n,
-                incident: sluice_model::suspect(&story.incidents(age), d).map(|i| i.id.clone()),
+                incident: outweir_model::suspect(&story.incidents(age), d).map(|i| i.id.clone()),
                 refused: false,
             })
             .collect(),
@@ -76,7 +76,7 @@ fn picture(story: Story, age: u64) -> Snapshot {
 struct Stage {
     cx: HeadlessAppContext,
     window: AnyWindowHandle,
-    view: Entity<Sluice>,
+    view: Entity<Outweir>,
     dark: bool,
 }
 
@@ -106,7 +106,7 @@ impl Stage {
         let mut view = None;
         let window = cx
             .open_window(size(px(width), px(height)), |window, cx| {
-                let v = cx.new(|cx| Sluice::new(targets, silent, window, cx));
+                let v = cx.new(|cx| Outweir::new(targets, silent, window, cx));
                 view = Some(v.clone());
                 cx.new(|cx| Root::new(v, window, cx))
             })
@@ -128,7 +128,7 @@ impl Stage {
         s
     }
 
-    fn act<R>(&mut self, f: impl FnOnce(&mut Sluice, &mut Window, &mut gpui::Context<Sluice>) -> R) -> R {
+    fn act<R>(&mut self, f: impl FnOnce(&mut Outweir, &mut Window, &mut gpui::Context<Outweir>) -> R) -> R {
         let view = self.view.clone();
         let out = self
             .cx
@@ -188,7 +188,7 @@ impl Stage {
         let image = self.cx.capture_screenshot(self.window).unwrap();
         let first = *image.get_pixel(0, 0);
         assert!(image.pixels().any(|p| *p != first), "{name} is blank");
-        if let Some(dir) = std::env::var_os("SLUICE_SHOTS") {
+        if let Some(dir) = std::env::var_os("OUTWEIR_SHOTS") {
             image
                 .save(PathBuf::from(dir).join(format!("{name}{}.png", if self.dark { "-dark" } else { "" })))
                 .unwrap();
@@ -292,7 +292,7 @@ fn only_safe_rules_are_written() {
     for risky in ["kworker", "python", "dockerd"] {
         assert!(!rules.contains(risky), "{risky}");
     }
-    sluice_policy::Config::parse(&format!("{}\n{rules}", Story::Busy.config())).unwrap();
+    outweir_policy::Config::parse(&format!("{}\n{rules}", Story::Busy.config())).unwrap();
 }
 
 #[test]
@@ -387,7 +387,7 @@ fn servers_can_be_added_and_removed() {
 #[test]
 fn one_popup_for_the_worst_incident() {
     let list = Story::Busy.incidents(30);
-    let open: Vec<&sluice_model::Incident> = list.iter().filter(|i| crate::app::is_open(i)).collect();
+    let open: Vec<&outweir_model::Incident> = list.iter().filter(|i| crate::app::is_open(i)).collect();
     assert!(open.len() > 1);
     let (worst, title) = crate::app::announce("web-1", &open).unwrap();
     assert_eq!(worst.exposure, open.iter().filter_map(|i| i.exposure).max());
@@ -446,7 +446,7 @@ fn questions_are_answered_in_the_window_or_the_popup() {
 #[test]
 fn a_popup_offers_yes_only_when_it_is_safe() {
     let all = Story::Busy.questions(60);
-    let labels = |q: &[&sluice_protocol::Question]| -> Vec<String> {
+    let labels = |q: &[&outweir_protocol::Question]| -> Vec<String> {
         let p = crate::app::popup_for(1, "web-1", q).unwrap();
         p.actions.iter().map(|a| a.label.to_string()).collect()
     };
@@ -639,7 +639,7 @@ fn every_settings_section_draws() {
         }
         s.act(|this,_,cx| {
             this.go(Page::Home,cx);
-            this.chat.history=vec![sluice_ai::Message {role:sluice_ai::Role::User,text:"What is Guard mode?".into()},sluice_ai::Message {role:sluice_ai::Role::Assistant,text:"Guard blocks unknown destinations after a program reads a secret. Connections covered by your rules continue to work.".into()}];
+            this.chat.history=vec![outweir_ai::Message {role:outweir_ai::Role::User,text:"What is Guard mode?".into()},outweir_ai::Message {role:outweir_ai::Role::Assistant,text:"Guard blocks unknown destinations after a program reads a secret. Connections covered by your rules continue to work.".into()}];
         });
         s.shot("chat-conversation");
     }

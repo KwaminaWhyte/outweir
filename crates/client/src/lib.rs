@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use sluice_protocol::{Request, Response};
+use outweir_protocol::{Request, Response};
 
 /// A hacked server must not be able to fill this machine's memory.
 const MAX_REPLY: u64 = 16 << 20;
@@ -18,7 +18,7 @@ pub enum Target {
     Local(PathBuf),
     /// This machine's agent, after the system has asked for an administrator's password. Linux only.
     Admin,
-    /// A name from the SSH config, or `user@host`. Needs `sudo` without a password for `sluice rpc`.
+    /// A name from the SSH config, or `user@host`. Needs `sudo` without a password for `outweir rpc`.
     Ssh(String),
 }
 
@@ -51,7 +51,7 @@ fn read_reply(from: &mut impl BufRead) -> Result<Response> {
 
 /// One request on one connection, as the agent expects.
 pub fn call_local(socket: &std::path::Path, request: &Request) -> Result<Response> {
-    let mut s = UnixStream::connect(socket).context("cannot reach sluiced. Is it running, and are you root?")?;
+    let mut s = UnixStream::connect(socket).context("cannot reach outweird. Is it running, and are you root?")?;
     s.set_read_timeout(Some(Duration::from_secs(60)))?;
     let mut line = serde_json::to_vec(request)?;
     line.push(b'\n');
@@ -69,9 +69,9 @@ fn start(command: &mut Command) -> Result<Tunnel> {
     Ok(Tunnel { child, to, from })
 }
 
-/// The system shows its own password window. `packaging/linux/com.addens.sluice.policy` has the text.
+/// The system shows its own password window. `packaging/linux/com.addens.outweir.policy` has the text.
 fn ask_for_admin() -> Result<Tunnel> {
-    start(Command::new("/usr/bin/pkexec").args(["--disable-internal-agent", "/usr/bin/sluice", "rpc"]))
+    start(Command::new("/usr/bin/pkexec").args(["--disable-internal-agent", "/usr/bin/outweir", "rpc"]))
 }
 
 fn open_tunnel(host: &str) -> Result<Tunnel> {
@@ -83,7 +83,7 @@ fn open_tunnel(host: &str) -> Result<Tunnel> {
     // Never asks anything: a hidden password prompt would look like a hang.
     ssh.args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8"])
         .args(["-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", "--", host])
-        .arg("sudo -n sluice rpc");
+        .arg("sudo -n outweir rpc");
     start(&mut ssh)
 }
 
@@ -121,7 +121,7 @@ fn refusal(text: &str) -> Option<&'static str> {
         ("Not authorized", "The password wasn't accepted."),
         (
             "No authentication agent found",
-            "This desktop has no password window. Use `sudo sluice` in a terminal instead.",
+            "This desktop has no password window. Use `sudo outweir` in a terminal instead.",
         ),
     ]
     .into_iter()

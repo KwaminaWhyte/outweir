@@ -1,9 +1,9 @@
 //! Prints rules to review. Nothing is applied.
 use anyhow::Result;
-use sluice_ai::Verdict;
-use sluice_model::RAW_SOCKET;
-use sluice_policy::suggest;
-use sluice_protocol::Learned;
+use outweir_ai::Verdict;
+use outweir_model::RAW_SOCKET;
+use outweir_policy::suggest;
+use outweir_protocol::Learned;
 
 use crate::secrets;
 
@@ -18,7 +18,7 @@ pub fn print(list: &[Learned], ai: bool, yes: bool) -> Result<()> {
         vec![]
     };
     println!(
-        "# Suggested by `sluice suggest` from what was seen. Delete anything you don't recognise,\n# add the rest to the config, then run `sluice apply FILE`.\n"
+        "# Suggested by `outweir suggest` from what was seen. Delete anything you don't recognise,\n# add the rest to the config, then run `outweir apply FILE`.\n"
     );
     for (n, l) in list.iter().enumerate() {
         println!("# {}  ->  {}, seen {} times", l.who(), l.dest, l.count);
@@ -35,7 +35,7 @@ pub fn print(list: &[Learned], ai: bool, yes: bool) -> Result<()> {
             continue;
         };
         if let Some(id) = &l.incident {
-            println!("# This destination is part of incident {id}. See `sluice show {id}`.");
+            println!("# This destination is part of incident {id}. See `outweir show {id}`.");
             rule.off = Some("Off because data may have been stolen this way.");
         }
         // The AI can only switch a suggestion off, never on.

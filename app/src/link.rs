@@ -6,10 +6,10 @@ use std::{
 
 use anyhow::{Result, bail};
 use futures::channel::mpsc::UnboundedSender;
-use sluice_client::{Client, Target};
-use sluice_model::{Incident, Mode};
-use sluice_policy::Config;
-use sluice_protocol::{Learned, Request, Response, Status};
+use outweir_client::{Client, Target};
+use outweir_model::{Incident, Mode};
+use outweir_policy::Config;
+use outweir_protocol::{Learned, Request, Response, Status};
 
 /// Long enough to notice a mistake, short enough to get back into a server it cut off.
 const TRIAL: u64 = 300;

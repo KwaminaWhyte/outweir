@@ -16,8 +16,8 @@ pub use sign::{describe, new_key, sign_keys, sign_release};
 pub const ROOT_KEYS: &[&str] = &[];
 
 // A signature made for one kind of list can't be passed off as the other.
-const FOR_KEYS: &str = "sluice release keys\n";
-const FOR_RELEASE: &str = "sluice release\n";
+const FOR_KEYS: &str = "outweir release keys\n";
+const FOR_RELEASE: &str = "outweir release\n";
 
 /// What the server holds. Each list is kept as the exact text that was signed.
 #[derive(Serialize, Deserialize)]
@@ -50,7 +50,7 @@ pub struct Release {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub name: String,
-    /// `sluice` or `sluice-desktop`.
+    /// `outweir` or `outweir-desktop`.
     pub package: String,
     /// `deb` or `rpm`.
     pub kind: String,

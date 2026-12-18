@@ -11,9 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sluice_model::{FileId, SecretFile, pod_matches};
-use sluice_policy::{Config, Where, parse_net};
-use sluice_sensor_linux::{KernelConfig, KernelRule, Sensor, WatchedFile};
+use outweir_model::{FileId, SecretFile, pod_matches};
+use outweir_policy::{Config, Where, parse_net};
+use outweir_sensor_linux::{KernelConfig, KernelRule, Sensor, WatchedFile};
 
 use crate::{
     Paths,
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn key_names_never_include_values() {
-        let p = std::env::temp_dir().join(format!("sluice-keys-{}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("outweir-keys-{}", std::process::id()));
         fs::write(
             &p,
             "[default]\naws_secret = hunter2\nexport API_KEY=hunter3\n# note\nhunter4\npass word!=x\n",

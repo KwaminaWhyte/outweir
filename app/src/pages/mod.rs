@@ -17,10 +17,10 @@ use gpui_component::{
     window_corner_radii,
 };
 use gpui_kit_assets::IconName;
-use sluice_model::Mode;
+use outweir_model::Mode;
 
 use crate::{
-    app::{Page, Sluice, is_open},
+    app::{Outweir, Page, is_open},
     kit::{Tokens, Tone, banner, col, empty, icon, row},
     link::Job,
     motion::{breathe, enter, glide, reveal},
@@ -39,7 +39,7 @@ pub fn mode_name(mode: Mode) -> &'static str {
     }
 }
 
-impl Sluice {
+impl Outweir {
     fn nav(&self, page: Page, name: IconName, n: usize, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
         let (on, label) = (self.page == page, page.name());
         row()
@@ -101,8 +101,8 @@ impl Sluice {
                     .pt_3()
                     .pb_6()
                     .gap_2()
-                    .child(img("sluice-icon.png").size(px(30.)))
-                    .child(div().text_size(px(t.lead)).font_weight(FontWeight::SEMIBOLD).child("Sluice")),
+                    .child(img("outweir-icon.png").size(px(30.)))
+                    .child(div().text_size(px(t.lead)).font_weight(FontWeight::SEMIBOLD).child("Outweir")),
             )
             .when(self.page.is_workspace(), |side| {
                 side.child(
@@ -188,11 +188,11 @@ impl Sluice {
             None => empty(
                 IconName::Server,
                 "No machine yet",
-                "Add a server on the Machines page. Sluice connects with your own SSH access.",
+                "Add a server on the Machines page. Outweir connects with your own SSH access.",
                 t,
             ),
             Some(m) if m.locked => {
-                let text = "Sluice guards every account on this computer, so seeing and changing it takes an administrator's password.";
+                let text = "Outweir guards every account on this computer, so seeing and changing it takes an administrator's password.";
                 empty(IconName::Lock, "Locked", text, t)
                     .when_some(m.lost.clone(), |c, why| c.child(div().text_color(t.warn).child(why)))
                     .child(
@@ -225,7 +225,7 @@ fn since(then: Instant) -> String {
     crate::kit::ago(s, 0)
 }
 
-impl Render for Sluice {
+impl Render for Outweir {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.receive_models(window, cx);
         if let Some((url, model)) = self.chat.discovered.take()
@@ -327,7 +327,7 @@ impl Render for Sluice {
                     .text_center()
                     .text_color(t.mute)
                     .text_size(px(t.small))
-                    .child("Sluice");
+                    .child("Outweir");
                 c.child(TitleBar::new().bg(t.side).border_color(t.line).child(name))
             })
             .child(body)

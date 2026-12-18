@@ -11,10 +11,10 @@ use lettre::{
         client::{Tls as LettreTls, TlsParameters},
     },
 };
+use outweir_model::{Incident, Severity};
+use outweir_policy::{Alerts, Email, Sms, Tls, Webhook};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
-use sluice_model::{Incident, Severity};
-use sluice_policy::{Alerts, Email, Sms, Tls, Webhook};
 
 /// What leaves the machine: no file paths, key names or contents.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -53,7 +53,7 @@ impl Alert {
         let to = self.destination.as_deref().unwrap_or("none recorded");
         let place = self.place.as_ref().map(|p| format!(" in {p}")).unwrap_or_default();
         format!(
-            "{}\n\nMachine: {}\nProgram: {}{place}\nDestination: {to}\n\nOn that machine, run: sluice show {}\n",
+            "{}\n\nMachine: {}\nProgram: {}{place}\nDestination: {to}\n\nOn that machine, run: outweir show {}\n",
             self.title, self.machine, self.program, self.incident
         )
     }
@@ -109,8 +109,8 @@ fn webhook(w: &Webhook, alert: &Alert) -> Result<()> {
     let reply = agent
         .post(&w.url)
         .header("Content-Type", "application/json")
-        .header("X-Sluice-Time", alert.time.to_string())
-        .header("X-Sluice-Signature", sign(&key, alert.time, &body)?)
+        .header("X-Outweir-Time", alert.time.to_string())
+        .header("X-Outweir-Signature", sign(&key, alert.time, &body)?)
         .send(&body)?;
     ensure!(reply.status().is_success(), "the webhook answered {}", reply.status());
     Ok(())
@@ -125,7 +125,7 @@ fn email(e: &Email, alert: &Alert) -> Result<()> {
     let machine: String = alert.machine.chars().filter(|c| !c.is_control()).collect();
     let mut m = Message::builder()
         .from(e.from.parse()?)
-        .subject(format!("[Sluice] {level} on {machine}"));
+        .subject(format!("[Outweir] {level} on {machine}"));
     for to in &e.to {
         m = m.to(to.parse()?);
     }
@@ -160,7 +160,7 @@ fn short(alert: &Alert) -> String {
     let title = alert.title.split(':').next().unwrap_or_default();
     let end = if alert.last_text { " Last text for 24 hours." } else { "" };
     format!(
-        "Sluice {level} on {}: {}.{end}",
+        "Outweir {level} on {}: {}.{end}",
         plain(alert.machine.split('.').next().unwrap_or_default(), 30),
         plain(title, 80)
     )
@@ -222,7 +222,7 @@ mod tests {
         let t = short(&alert("A known malicious package is installed: npm evil.example/x 1.0"));
         assert_eq!(
             t,
-            "Sluice critical on web1: A known malicious package is installed. Last text for 24 hours."
+            "Outweir critical on web1: A known malicious package is installed. Last text for 24 hours."
         );
         assert!(short(&alert(&"é.long ".repeat(50))).len() <= 160);
     }
@@ -230,8 +230,8 @@ mod tests {
     #[test]
     fn texts_are_only_for_critical_incidents_unless_asked() {
         let on = |extra: &str, level| {
-            let sms = format!("account = \"AC1\"\ntoken_file = \"/a\"\nfrom = \"Sluice\"\nto = [\"+15550100123\"]\n{extra}");
-            let c = sluice_policy::Config::parse(&format!("mode = \"learn\"\n[alerts.sms]\n{sms}")).unwrap();
+            let sms = format!("account = \"AC1\"\ntoken_file = \"/a\"\nfrom = \"Outweir\"\nto = [\"+15550100123\"]\n{extra}");
+            let c = outweir_policy::Config::parse(&format!("mode = \"learn\"\n[alerts.sms]\n{sms}")).unwrap();
             channels(&c.alerts, level) == [SMS]
         };
         assert!(on("", Severity::Critical));

@@ -2,9 +2,9 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
-use sluice_model::{Exposure, Incident, Mode, RAW_SOCKET, SecretFile, Severity};
-use sluice_policy::suggest;
-use sluice_protocol::Question;
+use outweir_model::{Exposure, Incident, Mode, RAW_SOCKET, SecretFile, Severity};
+use outweir_policy::suggest;
+use outweir_protocol::Question;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Story {

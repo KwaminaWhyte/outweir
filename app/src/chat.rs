@@ -1,16 +1,16 @@
 //! Chat state and its isolated, unprivileged provider worker. No policy actions live here.
 use crate::{
-    app::Sluice,
+    app::Outweir,
     preferences::{AiProvider, Assistant},
 };
 use anyhow::{Context, Result, ensure};
 use futures::channel::oneshot;
 use gpui::{AppContext, Context as ViewContext, Entity, ScrollHandle, Window};
 use gpui_component::input::TextareaState;
+use outweir_ai::{ChatReply, Message, Prompt, Redactor, Role};
+use outweir_policy::{Ai, Config};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sluice_ai::{ChatReply, Message, Prompt, Redactor, Role};
-use sluice_policy::{Ai, Config};
 use std::{
     fs,
     io::{Read, Write},
@@ -40,7 +40,7 @@ pub struct Chat {
     pub discovered: Option<(String, String)>,
 }
 impl Chat {
-    pub fn new(window: &mut Window, cx: &mut ViewContext<Sluice>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut ViewContext<Outweir>) -> Self {
         let input = cx.new(|cx| TextareaState::new(window, cx).placeholder("Ask about your protection, an incident, or a connection…"));
         let preview = cx.new(|cx| TextareaState::new(window, cx));
         Self {
@@ -93,14 +93,14 @@ impl Assistant {
         Ok(ai)
     }
 }
-impl Sluice {
+impl Outweir {
     pub fn discover_local_model(&mut self, cx: &mut ViewContext<Self>) {
         if cfg!(test) || !self.preferences.assistant.auto_detect_local {
             return;
         }
         let (out, reply) = oneshot::channel();
         std::thread::spawn(move || {
-            let _ = out.send(sluice_ai::local_models().ok());
+            let _ = out.send(outweir_ai::local_models().ok());
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Some(discovered)) = reply.await {
@@ -138,7 +138,7 @@ impl Sluice {
                     .iter()
                     .take(5)
                     .map(|i| {
-                        let prompt = sluice_ai::explain(i, &redactor)?;
+                        let prompt = outweir_ai::explain(i, &redactor)?;
                         Ok(serde_json::from_str::<serde_json::Value>(&prompt.data)?)
                     })
                     .collect::<Result<Vec<_>>>()?;
@@ -147,7 +147,7 @@ impl Sluice {
                 None
             };
             Ok(Prepared {
-                prompt: sluice_ai::chat(&self.chat.history, &question, context, &redactor)?,
+                prompt: outweir_ai::chat(&self.chat.history, &question, context, &redactor)?,
                 question,
                 ai,
                 json_mode: self.preferences.assistant.provider.json_mode(),
@@ -242,7 +242,7 @@ pub fn worker() -> Result<()> {
     let job: WorkerJob = serde_json::from_str(&text)?;
     let result = (|| -> Result<ChatReply> {
         let key = job.ai.key_file.as_ref().map(read_key).transpose()?;
-        sluice_ai::read_chat(&sluice_ai::send_chat(&job.ai, key.as_deref(), &job.prompt, job.json_mode)?)
+        outweir_ai::read_chat(&outweir_ai::send_chat(&job.ai, key.as_deref(), &job.prompt, job.json_mode)?)
     })()
     .map_err(|error| error.to_string());
     std::io::stdout().write_all(&serde_json::to_vec(&result)?)?;

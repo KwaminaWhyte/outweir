@@ -1,8 +1,8 @@
 //! Messages between the agent and its clients: one JSON object per line.
+use outweir_model::{Incident, Mode};
 use serde::{Deserialize, Serialize};
-use sluice_model::{Incident, Mode};
 
-pub const SOCKET: &str = "/run/sluice/sluice.sock";
+pub const SOCKET: &str = "/run/outweir/outweir.sock";
 pub const MAX_REQUEST: u64 = 1 << 20;
 
 #[derive(Debug, Serialize, Deserialize)]

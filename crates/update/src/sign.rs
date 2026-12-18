@@ -1,4 +1,4 @@
-//! For whoever publishes Sluice: making keys and signing lists.
+//! For whoever publishes Outweir: making keys and signing lists.
 use std::{io::Read, path::Path};
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -17,8 +17,8 @@ pub fn new_key() -> Result<(String, String)> {
 }
 
 fn pair(private: &str) -> Result<Ed25519KeyPair> {
-    let bytes = unhex(private.trim()).context("that isn't a key file made by `sluice release key`")?;
-    Ed25519KeyPair::from_pkcs8(&bytes).map_err(|_| anyhow!("that isn't a key file made by `sluice release key`"))
+    let bytes = unhex(private.trim()).context("that isn't a key file made by `outweir release key`")?;
+    Ed25519KeyPair::from_pkcs8(&bytes).map_err(|_| anyhow!("that isn't a key file made by `outweir release key`"))
 }
 
 fn sign(private: &str, purpose: &str, text: &str) -> Result<String> {
@@ -61,10 +61,10 @@ pub fn describe(path: &Path) -> Result<Entry> {
     } else {
         bail!("{name} doesn't say which processor it is for")
     };
-    let package = if name.starts_with("sluice-desktop") {
-        "sluice-desktop"
+    let package = if name.starts_with("outweir-desktop") {
+        "outweir-desktop"
     } else {
-        "sluice"
+        "outweir"
     };
     let (mut file, mut hash, mut size) = (std::fs::File::open(path)?, Sha256::new(), 0);
     let mut part = vec![0; 1 << 16];

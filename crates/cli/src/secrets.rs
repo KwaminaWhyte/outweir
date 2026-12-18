@@ -2,9 +2,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
-use sluice_packages::walk;
-use sluice_policy::{Config, watch_text};
-use sluice_protocol::{Request, Response};
+use outweir_packages::walk;
+use outweir_policy::{Config, watch_text};
+use outweir_protocol::{Request, Response};
 
 const NAMES: [&str; 8] = [
     ".env",
@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn finds_what_is_not_watched() {
-        let dir = std::env::temp_dir().join(format!("sluice-secrets-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("outweir-secrets-{}", std::process::id()));
         for f in ["a/.env", "b/.env", "b/node_modules/x/.env", "b/.env.example"] {
             let p = dir.join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();

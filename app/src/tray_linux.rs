@@ -11,7 +11,7 @@ use ksni::{
     menu::{MenuItem, StandardItem},
 };
 
-use crate::{ID, app::Sluice};
+use crate::{ID, app::Outweir};
 
 struct Tray {
     /// The number of critical incidents, and one line about the state of every machine.
@@ -38,7 +38,7 @@ impl ksni::Tray for Tray {
     }
 
     fn title(&self) -> String {
-        "Sluice".into()
+        "Outweir".into()
     }
 
     /// The package installs the app's icon under this name.
@@ -56,7 +56,7 @@ impl ksni::Tray for Tray {
 
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
-            title: "Sluice".into(),
+            title: "Outweir".into(),
             description: self.shown.1.clone(),
             ..Default::default()
         }
@@ -70,14 +70,14 @@ impl ksni::Tray for Tray {
         vec![
             self.item(&self.shown.1, "line"),
             MenuItem::Separator,
-            self.item("Open Sluice", "open"),
-            self.item("Quit Sluice", "quit"),
+            self.item("Open Outweir", "open"),
+            self.item("Quit Outweir", "quit"),
         ]
     }
 }
 
 /// Fails when this desktop shows no tray icons, as GNOME does without an extension. Closing the window then quits.
-pub fn start(view: &Entity<Sluice>, window: AnyWindowHandle, cx: &mut App) -> Result<()> {
+pub fn start(view: &Entity<Outweir>, window: AnyWindowHandle, cx: &mut App) -> Result<()> {
     let (tx, mut clicks) = unbounded();
     let tray = Tray {
         shown: view.read(cx).headline(),

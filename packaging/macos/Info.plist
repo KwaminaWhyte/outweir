@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.addens.sluice</string>
-<key>CFBundleName</key><string>Sluice</string>
-<key>CFBundleExecutable</key><string>sluice-app</string>
+<key>CFBundleIdentifier</key><string>com.addens.outweir</string>
+<key>CFBundleName</key><string>Outweir</string>
+<key>CFBundleExecutable</key><string>outweir-app</string>
 <key>CFBundleIconFile</key><string>icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>

@@ -2,8 +2,8 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
+use outweir_policy::{Ai, Provider};
 use serde_json::{Value, json};
-use sluice_policy::{Ai, Provider};
 
 use crate::Prompt;
 

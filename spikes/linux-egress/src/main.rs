@@ -191,7 +191,7 @@ fn print(e: &Event) {
 
 fn run(args: &[String]) -> Result<()> {
     let o = parse(args)?;
-    let mut bpf = Ebpf::load(aya::include_bytes_aligned!(concat!(env!("OUT_DIR"), "/sluice.bpf.o")))?;
+    let mut bpf = Ebpf::load(aya::include_bytes_aligned!(concat!(env!("OUT_DIR"), "/outweir.bpf.o")))?;
     configure(&mut bpf, &o)?;
     let _links = attach(&mut bpf, &o)?;
     let mut ring = RingBuf::try_from(bpf.take_map("EVENTS").context("EVENTS")?)?;
@@ -230,6 +230,6 @@ fn main() -> Result<()> {
     match args.split_first() {
         Some((c, rest)) if c == "run" => run(rest),
         Some((c, rest)) if c == "bench" => bench(rest.first().context("bench needs IP:PORT")?),
-        _ => bail!("usage: sluice-linux-spike run [options] | bench IP:PORT"),
+        _ => bail!("usage: outweir-linux-spike run [options] | bench IP:PORT"),
     }
 }

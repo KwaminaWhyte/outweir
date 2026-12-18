@@ -1,7 +1,7 @@
 //! Fetch the provider's catalog rather than guessing model names.
 use anyhow::{Context, Result, ensure};
+use outweir_policy::{Ai, Provider};
 use serde_json::Value;
-use sluice_policy::{Ai, Provider};
 use std::time::Duration;
 
 /// Reads model metadata only. Credentials stay on the configured origin; redirects are refused.

@@ -80,7 +80,7 @@ pub(crate) fn locate(index: &str) -> Result<(String, String)> {
     let plain = |s: &str| s.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b)) && !s.contains("..");
     ensure!(
         plain(place) && place.ends_with(".xml.zst"),
-        "Fedora's list of updates is in a format Sluice can't read"
+        "Fedora's list of updates is in a format Outweir can't read"
     );
     ensure!(
         sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()),

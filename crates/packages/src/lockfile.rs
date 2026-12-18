@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn links_and_contents_stay_private() {
-        let dir = std::env::temp_dir().join(format!("sluice-lock-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("outweir-lock-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let (secret, link) = (dir.join("secret"), dir.join("go.mod"));
         fs::write(&secret, "require example.com/x v1.0.0").unwrap();

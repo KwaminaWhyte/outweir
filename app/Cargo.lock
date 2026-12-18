@@ -4594,6 +4594,89 @@ dependencies = [
 ]
 
 [[package]]
+name = "outweir-ai"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "outweir-model",
+ "outweir-policy",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "outweir-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "gpui",
+ "gpui-component",
+ "gpui-kit-assets",
+ "gpui_platform",
+ "gpui_platform_apple",
+ "gpui_renderer_wgpu",
+ "ksni",
+ "objc2-app-kit 0.3.2",
+ "outweir-ai",
+ "outweir-client",
+ "outweir-model",
+ "outweir-policy",
+ "outweir-protocol",
+ "outweir-sim",
+ "serde",
+ "serde_json",
+ "tray-icon",
+]
+
+[[package]]
+name = "outweir-client"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "outweir-protocol",
+ "serde_json",
+]
+
+[[package]]
+name = "outweir-model"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "outweir-policy"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glob",
+ "outweir-model",
+ "serde",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "outweir-protocol"
+version = "0.1.0"
+dependencies = [
+ "outweir-model",
+ "serde",
+]
+
+[[package]]
+name = "outweir-sim"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "outweir-model",
+ "outweir-policy",
+ "outweir-protocol",
+ "serde_json",
+]
+
+[[package]]
 name = "page_size"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6137,89 +6220,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bdd58c3c93c3d278ca835519292445cb4b0d4dc59ccfdf7ceadaab3f8aeb4038"
 dependencies = [
  "version_check",
-]
-
-[[package]]
-name = "sluice-ai"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "sluice-model",
- "sluice-policy",
- "ureq",
-]
-
-[[package]]
-name = "sluice-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "futures",
- "gpui",
- "gpui-component",
- "gpui-kit-assets",
- "gpui_platform",
- "gpui_platform_apple",
- "gpui_renderer_wgpu",
- "ksni",
- "objc2-app-kit 0.3.2",
- "serde",
- "serde_json",
- "sluice-ai",
- "sluice-client",
- "sluice-model",
- "sluice-policy",
- "sluice-protocol",
- "sluice-sim",
- "tray-icon",
-]
-
-[[package]]
-name = "sluice-client"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "sluice-protocol",
-]
-
-[[package]]
-name = "sluice-model"
-version = "0.1.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "sluice-policy"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "glob",
- "serde",
- "sluice-model",
- "toml 0.9.12+spec-1.1.0",
-]
-
-[[package]]
-name = "sluice-protocol"
-version = "0.1.0"
-dependencies = [
- "serde",
- "sluice-model",
-]
-
-[[package]]
-name = "sluice-sim"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "sluice-model",
- "sluice-policy",
- "sluice-protocol",
 ]
 
 [[package]]

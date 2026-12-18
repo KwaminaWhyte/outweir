@@ -4,14 +4,14 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 use gpui_kit_assets::IconName;
-use sluice_model::Mode;
+use outweir_model::Mode;
 
 use super::{
     incidents::{context, headline, level},
     mode_name,
 };
 use crate::{
-    app::{IncidentFilter, Page, Sluice, is_open, now},
+    app::{IncidentFilter, Outweir, Page, is_open, now},
     kit::{Tokens, Tone, ago, col, count, heading, icon, page_body, panel, quiet, row, rows},
     link::Snapshot,
     motion::enter,
@@ -46,7 +46,7 @@ fn verdict(d: &Snapshot) -> (IconName, Tone, String, &'static str) {
             IconName::ShieldQuestionMark,
             Tone::Warn,
             "Learning, not blocking".into(),
-            "Sluice is recording what is normal here. Thefts are reported but not stopped. Switch to Guard when you are ready.",
+            "Outweir is recording what is normal here. Thefts are reported but not stopped. Switch to Guard when you are ready.",
         )
     } else if !d.status.problems.is_empty() {
         (
@@ -68,11 +68,11 @@ fn verdict(d: &Snapshot) -> (IconName, Tone, String, &'static str) {
 pub const MODES: [(Mode, &str); 4] = [
     (Mode::Learn, "Records connections and blocks nothing."),
     (Mode::Guard, "Blocks unknown destinations after a program reads a secret."),
-    (Mode::Ask, "Blocks new destinations until you answer in Sluice."),
+    (Mode::Ask, "Blocks new destinations until you answer in Outweir."),
     (Mode::Enforce, "Blocks every connection without a rule."),
 ];
 
-impl Sluice {
+impl Outweir {
     fn modes(&self, d: &Snapshot, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.machine().is_none_or(|m| m.busy || m.lost.is_some());
         let about = MODES

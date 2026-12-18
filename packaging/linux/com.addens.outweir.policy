@@ -3,18 +3,18 @@
 <!-- Lets the desktop app talk to this machine's agent, after an administrator's password. It is asked for
      every time, because being logged in must not be enough to change the rules. -->
 <policyconfig>
-  <vendor>Sluice</vendor>
+  <vendor>Outweir</vendor>
   <vendor_url>https://github.com/KwaminaWhyte/sluice</vendor_url>
-  <icon_name>com.addens.sluice</icon_name>
-  <action id="com.addens.sluice.manage">
-    <description>See and change what Sluice protects</description>
-    <message>Sluice guards every account on this computer. Enter an administrator's password to see and change it.</message>
+  <icon_name>com.addens.outweir</icon_name>
+  <action id="com.addens.outweir.manage">
+    <description>See and change what Outweir protects</description>
+    <message>Outweir guards every account on this computer. Enter an administrator's password to see and change it.</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
       <allow_active>auth_admin</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/sluice</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/outweir</annotate>
     <annotate key="org.freedesktop.policykit.exec.argv1">rpc</annotate>
   </action>
 </policyconfig>

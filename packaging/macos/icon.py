@@ -1,4 +1,4 @@
-"""Draw the Sluice flow mark and its monochrome menu bar version. Needs Pillow.
+"""Draw the Outweir flow mark and its monochrome menu bar version. Needs Pillow.
 Two opposing channels form an S, separated by the narrow opening of a gate.
 Usage: icon.py OUT.png TRAY.rgba
 """

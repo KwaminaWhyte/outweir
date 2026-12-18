@@ -1,5 +1,5 @@
 use crate::{
-    app::{Page, Sluice},
+    app::{Outweir, Page},
     kit::{Tokens, col, row},
 };
 use gpui::{Context, Div, FontWeight, div, prelude::*, px};
@@ -8,7 +8,7 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 use gpui_kit_assets::IconName;
-impl Sluice {
+impl Outweir {
     pub fn workspace_tabs(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
         row()
             .font_family(t.nav_font.name())

@@ -1,5 +1,5 @@
 [package]
-name = "sluice-client"
+name = "outweir-client"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,6 +9,6 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-sluice-protocol.workspace = true
+outweir-protocol.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true

@@ -703,6 +703,178 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "outweir-agent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glob",
+ "outweir-alert",
+ "outweir-correlate",
+ "outweir-dns",
+ "outweir-model",
+ "outweir-policy",
+ "outweir-protocol",
+ "outweir-sensor-linux",
+ "outweir-store",
+ "rustix",
+ "serde_json",
+]
+
+[[package]]
+name = "outweir-ai"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "outweir-model",
+ "outweir-policy",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "outweir-alert"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "hmac",
+ "lettre",
+ "outweir-model",
+ "outweir-policy",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
+]
+
+[[package]]
+name = "outweir-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "outweir-ai",
+ "outweir-client",
+ "outweir-model",
+ "outweir-packages",
+ "outweir-policy",
+ "outweir-protocol",
+ "outweir-update",
+ "rustix",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "outweir-client"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "outweir-protocol",
+ "serde_json",
+]
+
+[[package]]
+name = "outweir-correlate"
+version = "0.1.0"
+dependencies = [
+ "outweir-model",
+]
+
+[[package]]
+name = "outweir-dns"
+version = "0.1.0"
+
+[[package]]
+name = "outweir-model"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "outweir-packages"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rusqlite",
+ "rustix",
+ "ruzstd",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+ "ureq",
+ "zip",
+]
+
+[[package]]
+name = "outweir-policy"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "glob",
+ "outweir-model",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "outweir-protocol"
+version = "0.1.0"
+dependencies = [
+ "outweir-model",
+ "serde",
+]
+
+[[package]]
+name = "outweir-sensor-linux"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "aya",
+ "aya-obj",
+ "outweir-model",
+]
+
+[[package]]
+name = "outweir-sim"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "outweir-model",
+ "outweir-policy",
+ "outweir-protocol",
+ "serde_json",
+]
+
+[[package]]
+name = "outweir-store"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "outweir-correlate",
+ "outweir-model",
+ "rusqlite",
+ "serde_json",
+]
+
+[[package]]
+name = "outweir-update"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ring",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "ureq",
+]
+
+[[package]]
 name = "percent-encoding"
 version = "2.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -953,178 +1125,6 @@ name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a219298ac11a56ea9a6d2120044824d6f01aeb034955e7af7bc16858527deea"
-
-[[package]]
-name = "sluice-agent"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "glob",
- "rustix",
- "serde_json",
- "sluice-alert",
- "sluice-correlate",
- "sluice-dns",
- "sluice-model",
- "sluice-policy",
- "sluice-protocol",
- "sluice-sensor-linux",
- "sluice-store",
-]
-
-[[package]]
-name = "sluice-ai"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "sluice-model",
- "sluice-policy",
- "ureq",
-]
-
-[[package]]
-name = "sluice-alert"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "hmac",
- "lettre",
- "serde",
- "serde_json",
- "sha2",
- "sluice-model",
- "sluice-policy",
- "ureq",
-]
-
-[[package]]
-name = "sluice-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "rustix",
- "serde",
- "serde_json",
- "sluice-ai",
- "sluice-client",
- "sluice-model",
- "sluice-packages",
- "sluice-policy",
- "sluice-protocol",
- "sluice-update",
- "toml",
-]
-
-[[package]]
-name = "sluice-client"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "sluice-protocol",
-]
-
-[[package]]
-name = "sluice-correlate"
-version = "0.1.0"
-dependencies = [
- "sluice-model",
-]
-
-[[package]]
-name = "sluice-dns"
-version = "0.1.0"
-
-[[package]]
-name = "sluice-model"
-version = "0.1.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "sluice-packages"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "rusqlite",
- "rustix",
- "ruzstd",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "toml",
- "ureq",
- "zip",
-]
-
-[[package]]
-name = "sluice-policy"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "glob",
- "serde",
- "sluice-model",
- "toml",
-]
-
-[[package]]
-name = "sluice-protocol"
-version = "0.1.0"
-dependencies = [
- "serde",
- "sluice-model",
-]
-
-[[package]]
-name = "sluice-sensor-linux"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "aya",
- "aya-obj",
- "sluice-model",
-]
-
-[[package]]
-name = "sluice-sim"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde_json",
- "sluice-model",
- "sluice-policy",
- "sluice-protocol",
-]
-
-[[package]]
-name = "sluice-store"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "rusqlite",
- "serde_json",
- "sluice-correlate",
- "sluice-model",
-]
-
-[[package]]
-name = "sluice-update"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "ring",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "ureq",
-]
 
 [[package]]
 name = "smallvec"

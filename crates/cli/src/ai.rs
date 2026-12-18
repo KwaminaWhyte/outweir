@@ -7,13 +7,13 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
+use outweir_ai::{Explanation, Note, Prompt, Redactor, Verdict};
+use outweir_model::Incident;
+use outweir_policy::{Ai, Config};
 use serde::{Deserialize, Serialize};
-use sluice_ai::{Explanation, Note, Prompt, Redactor, Verdict};
-use sluice_model::Incident;
-use sluice_policy::{Ai, Config};
 
 const NOBODY: u32 = 65534;
-const HOW: &str = "AI help is off. To use it, add an [ai] section to the config. See the sample in packaging/sluice.toml.";
+const HOW: &str = "AI help is off. To use it, add an [ai] section to the config. See the sample in packaging/outweir.toml.";
 
 /// Hidden command that runs `send` in a separate process without root.
 pub const WORKER: &str = "ai-worker";
@@ -90,13 +90,13 @@ pub fn worker() -> Result<()> {
     let mut text = String::new();
     std::io::stdin().read_to_string(&mut text)?;
     let job: Job = serde_json::from_str(&text)?;
-    let answer = sluice_ai::send(&job.ai, job.key.as_deref(), &job.prompt)?;
+    let answer = outweir_ai::send(&job.ai, job.key.as_deref(), &job.prompt)?;
     std::io::stdout().write_all(answer.as_bytes())?;
     Ok(())
 }
 
 pub fn config() -> Result<Ai> {
-    let path = std::env::var("SLUICE_CONFIG").unwrap_or_else(|_| super::CONFIG.into());
+    let path = std::env::var("OUTWEIR_CONFIG").unwrap_or_else(|_| super::CONFIG.into());
     let text = fs::read_to_string(&path).with_context(|| format!("cannot read {path}"))?;
     Config::parse(&text)?.ai.context(HOW)
 }
@@ -108,7 +108,7 @@ pub fn explain(i: &Incident, yes: bool) -> Result<()> {
         harmless_reasons,
         worrying_signs,
         check_next,
-    } = sluice_ai::read_explanation(&ask(ai, sluice_ai::explain(i, &redactor())?, yes)?)?;
+    } = outweir_ai::read_explanation(&ask(ai, outweir_ai::explain(i, &redactor())?, yes)?)?;
     println!("Written by AI from the report above. It can be wrong, so check before acting.\n\n{what_happened}");
     for (title, list) in [
         ("It could be harmless if", harmless_reasons),
@@ -124,7 +124,7 @@ pub fn explain(i: &Incident, yes: bool) -> Result<()> {
 }
 
 pub fn review(seen: &[(String, String)], yes: bool) -> Result<Vec<Note>> {
-    sluice_ai::read_review(&ask(config()?, sluice_ai::review(seen, &redactor())?, yes)?, seen.len())
+    outweir_ai::read_review(&ask(config()?, outweir_ai::review(seen, &redactor())?, yes)?, seen.len())
 }
 
 pub fn word(v: Verdict) -> &'static str {

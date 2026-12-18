@@ -1,5 +1,5 @@
 [package]
-name = "sluice-sensor-linux"
+name = "outweir-sensor-linux"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,7 +9,7 @@ license = "Apache-2.0 AND GPL-2.0-only"
 workspace = true
 
 [dependencies]
-sluice-model.workspace = true
+outweir-model.workspace = true
 anyhow.workspace = true
 aya.workspace = true
 aya-obj.workspace = true

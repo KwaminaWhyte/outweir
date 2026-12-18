@@ -3,7 +3,7 @@ mod uploads;
 
 use std::collections::{BTreeMap, HashMap};
 
-use sluice_model::{Event, Exposure, Incident, Kind, SecretFile, Severity};
+use outweir_model::{Event, Exposure, Incident, Kind, SecretFile, Severity};
 
 pub use uploads::{KEEP_HOURS, Row, Uploads};
 
@@ -221,7 +221,7 @@ impl Engine {
     fn on_plain_block(&mut self, e: &Event, now: u64) -> Option<Change> {
         let target = e
             .dest
-            .map_or_else(|| sluice_model::RAW_SOCKET.to_string(), |d| d.describe(e.domain.as_deref()));
+            .map_or_else(|| outweir_model::RAW_SOCKET.to_string(), |d| d.describe(e.domain.as_deref()));
         let key = Key::Blocked(e.program.clone(), target.clone());
         let fresh = !self.open.contains_key(&key);
         self.make_room();
@@ -301,7 +301,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sluice_model::Dest;
+    use outweir_model::Dest;
 
     fn event(kind: Kind, taint: u64, denied: bool, bytes: u64) -> Event {
         let dest = matches!(kind, Kind::Connect).then(|| Dest {

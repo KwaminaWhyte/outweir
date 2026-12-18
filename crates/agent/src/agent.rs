@@ -12,14 +12,14 @@ use std::{
 };
 
 use anyhow::{Context, Result, bail, ensure};
-use sluice_alert::{Alert, SMS, channels};
-use sluice_correlate::{Engine, Uploads};
-use sluice_dns::{Names, Source, Tunnels};
-use sluice_model::{Dest, Event, Incident, Kind, Mode, Severity, suspect};
-use sluice_policy::{Alerts, Config, suggest};
-use sluice_protocol::{ExploitedPackage, Learned, MaliciousPackage, Request, Response, Status};
-use sluice_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
-use sluice_store::{Seen, Store};
+use outweir_alert::{Alert, SMS, channels};
+use outweir_correlate::{Engine, Uploads};
+use outweir_dns::{Names, Source, Tunnels};
+use outweir_model::{Dest, Event, Incident, Kind, Mode, Severity, suspect};
+use outweir_policy::{Alerts, Config, suggest};
+use outweir_protocol::{ExploitedPackage, Learned, MaliciousPackage, Request, Response, Status};
+use outweir_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
+use outweir_store::{Seen, Store};
 
 use crate::{
     Paths,
@@ -43,7 +43,7 @@ const MAX_SEEN: usize = 10_000;
 struct Active {
     text: String,
     config: Config,
-    /// Set by `sluice mode`, and wins over the file until the next `apply`.
+    /// Set by `outweir mode`, and wins over the file until the next `apply`.
     mode: Option<Mode>,
 }
 
@@ -113,7 +113,7 @@ pub fn run(paths: Paths) -> Result<()> {
     let text = fs::read_to_string(&paths.config).with_context(|| format!("cannot read {}", paths.config.display()))?;
     let config = Config::parse(&text).with_context(|| format!("{} is invalid", paths.config.display()))?;
     fs::DirBuilder::new().recursive(true).mode(0o700).create(&paths.state)?;
-    let db = paths.state.join("sluice.db");
+    let db = paths.state.join("outweir.db");
     let store = Store::open(&db)?;
     let mode = store.setting("mode")?.and_then(|m| serde_json::from_str(&m).ok());
     let active = Active { text, config, mode };
@@ -153,7 +153,7 @@ pub fn run(paths: Paths) -> Result<()> {
     server::wake_on_events(agent.sensor.wakers()?, tx.clone());
     server::start(&agent.paths.socket, tx)?;
     server::ready();
-    println!("sluiced is running in {:?} mode", agent.active.mode());
+    println!("outweird is running in {:?} mode", agent.active.mode());
 
     let (mut next_refresh, mut next_prune, mut next_count) = (Instant::now() + REFRESH, Instant::now(), Instant::now());
     let (mut last_refresh, mut again) = (Instant::now(), false);
@@ -212,7 +212,7 @@ fn deliver(db: PathBuf, config: Arc<Mutex<Alerts>>) {
                 for q in store.due(now())? {
                     let alerts = config.lock().unwrap_or_else(PoisonError::into_inner).clone();
                     let alert: Alert = serde_json::from_str(&q.body)?;
-                    match sluice_alert::send(&alerts, &q.channel, &alert) {
+                    match outweir_alert::send(&alerts, &q.channel, &alert) {
                         Ok(()) => store.sent(q.id)?,
                         Err(e) => store.retry(&q, &format!("{}: {e:#}", q.channel), now())?,
                     }
@@ -299,7 +299,7 @@ impl Agent {
     /// Returns true when a rule gained an address.
     fn on_dns(&mut self, p: &DnsPacket) -> Result<bool> {
         // Over TCP, two length bytes come first.
-        let message = sluice_dns::parse(if p.tcp { p.data.get(2..).unwrap_or(&[]) } else { &p.data });
+        let message = outweir_dns::parse(if p.tcp { p.data.get(2..).unwrap_or(&[]) } else { &p.data });
         if !p.query {
             let Some(m) = message.filter(|m| m.answer && self.resolver.servers.contains(&p.server)) else {
                 return Ok(false);
@@ -352,7 +352,7 @@ impl Agent {
     fn on_event(&mut self, e: &Event) -> Result<()> {
         let place = match e.kind {
             Kind::Connect | Kind::Datagram if !e.approved => e.dest.map(|d| seen_as(d, e.domain.as_deref())),
-            Kind::RawSocket | Kind::PacketSocket => Some(sluice_model::RAW_SOCKET.into()),
+            Kind::RawSocket | Kind::PacketSocket => Some(outweir_model::RAW_SOCKET.into()),
             _ => None,
         };
         if let Some(dest) = place {
@@ -422,7 +422,7 @@ impl Agent {
         let expected = self.undo.as_ref().map_or(&self.active, |(a, _)| a);
         ensure!(
             on_disk == expected.text,
-            "{} was edited by hand. Run `sluice apply` on it first, so your edits aren't lost",
+            "{} was edited by hand. Run `outweir apply` on it first, so your edits aren't lost",
             self.paths.config.display()
         );
         let next = self.active.with_rule(&rule.text())?;
@@ -605,7 +605,7 @@ impl Agent {
             Some(s) => {
                 let s = s.clamp(1, 3600);
                 self.undo = Some((safe, Instant::now() + Duration::from_secs(s)));
-                format!("Active. Run `sluice confirm` within {s} seconds to keep it.")
+                format!("Active. Run `outweir confirm` within {s} seconds to keep it.")
             }
             None => {
                 self.persist(&self.active)?;

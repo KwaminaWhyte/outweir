@@ -1,4 +1,4 @@
-# Sluice
+# Outweir
 
 Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sensors, privileges or UI stack.
 
@@ -15,8 +15,8 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - `./dev.sh sh tests/run.sh`: format, lint, unit tests, then the attack tests with and without BPF LSM. Docker must be running.
 - `tests/distros.sh`: the same attack tests on real Ubuntu, Fedora and Debian kernels. Run after changing `crates/sensor-linux` or `packaging`. Also installs the real packages (`tests/service.sh`) tests with real Docker (`tests/containers.sh`) and a real kubelet (`tests/kubernetes.sh`, Ubuntu only) and uses the real desktop app (`tests/desktop.sh`).
 - `tests/repo.sh`: run after changing `packaging/linux/repo.sh`. Needs packages in `dist/`.
-- `tests/update.sh`: run after changing `crates/update` or `sluice update`. Needs packages in `dist/`, built after the change.
-- App, after changing `app/` or a shared crate: `cd app && cargo fmt --check && cargo clippy --all-targets -- -D warnings && SLUICE_SHOTS=/some/folder cargo test`. The tests draw every page offscreen; look at the pictures. `app/` is its own workspace. For Linux, run the same through `APP=1 ./dev.sh`.
+- `tests/update.sh`: run after changing `crates/update` or `outweir update`. Needs packages in `dist/`, built after the change.
+- App, after changing `app/` or a shared crate: `cd app && cargo fmt --check && cargo clippy --all-targets -- -D warnings && OUTWEIR_SHOTS=/some/folder cargo test`. The tests draw every page offscreen; look at the pictures. `app/` is its own workspace. For Linux, run the same through `APP=1 ./dev.sh`.
 
 ## Gotchas
 - GPUI 0.3 needs Rust 1.100+; `rust-toolchain.toml` pins it. Build with `runtime_shaders` so Xcode's Metal Toolchain isn't needed.
@@ -33,7 +33,7 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - Old kernels take other paths. Before 6.5, `sendfile` and `splice` skip the send hook, and verifiers on 5.15 and 6.1 refuse code that newer ones accept. After changing the kernel program, also test 5.15 or 6.1 on x86: build with `PLATFORM=linux/amd64 ./dev.sh`, and run `tests/attack.py` in a VM from `limactl start --arch x86_64 --vm-type qemu template:ubuntu-22.04`.
 - A UDP `connect` sends nothing; C libraries use it to choose addresses. Never refuse it, judge the send.
 - The agent needs the host's PID namespace. In containers, pass `--pid=host`.
-- `raw.rs` and `bpf/defs.h` share struct layouts. Change both together. The kernel program is split into headers under `bpf/`; `sluice.bpf.c` includes them in order.
+- `raw.rs` and `bpf/defs.h` share struct layouts. Change both together. The kernel program is split into headers under `bpf/`; `outweir.bpf.c` includes them in order.
 - Kernels before 6.2 refuse a loop unless the compiler happens to end it in a jump back. Unroll loops in the kernel program (`UNROLLED` in `bpf/memory.h`) and put them in functions that aren't `static` and return a number, so the verifier checks each once. As `static` ones, the agent took three times as long to start on 5.15.
 - OSV's per-release files (`Debian:13/all.zip`, `Ubuntu:24.04:LTS/all.zip`) look right but stopped updating in October 2024. Use the whole-distro ones.
 - Old hooks stay attached while a new agent starts, so state both must agree on belongs in a pinned (`KEPT`) map.

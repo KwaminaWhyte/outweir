@@ -1,4 +1,4 @@
-//! `sluice`: talks to the agent on this machine, and checks packages without it.
+//! `outweir`: talks to the agent on this machine, and checks packages without it.
 mod ai;
 mod packages;
 mod secrets;
@@ -8,38 +8,38 @@ mod update;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
-use sluice_client::{call_local, relay};
-use sluice_model::{Incident, Mode, Severity};
-use sluice_protocol::{Question, Request, Response, SOCKET, Status};
+use outweir_client::{call_local, relay};
+use outweir_model::{Incident, Mode, Severity};
+use outweir_protocol::{Question, Request, Response, SOCKET, Status};
 
-pub const CONFIG: &str = "/etc/sluice/sluice.toml";
+pub const CONFIG: &str = "/etc/outweir/outweir.toml";
 const HELP: &str = "\
-sluice status              What is protected, and any problems
-sluice incidents           Recent incidents
-sluice show ID             What was read, where it went, what to rotate
-sluice resolve ID          Mark it as dealt with. New activity opens it again.
-sluice export              Every incident as JSON, for your records
-sluice explain ID          Ask your AI provider about an incident. Shows what is sent first.
-sluice learned             Destinations seen without a rule
-sluice suggest [--ai]      Turn those into rules for you to review, and list unwatched secret files
-sluice mode MODE [--now]   learn, guard, ask, enforce or isolate
-sluice questions           What Ask mode is blocking until you decide
-sluice allow ID            Allow it from now on, by adding a rule
-sluice refuse ID           Keep blocking it, and don't ask again
-sluice apply FILE [--now]  Try a new config
-sluice config              Show the config in use
-sluice confirm             Keep the last change
-sluice undo                Go back
-sluice packages [DIR]      Look for malicious and vulnerable packages. Needs no agent.
-                           --system checks what apt or dnf installed instead
-                           --all lists minor problems too
-sluice update [--install]  Look for a newer Sluice and check its signatures. --install replaces this one.
+outweir status              What is protected, and any problems
+outweir incidents           Recent incidents
+outweir show ID             What was read, where it went, what to rotate
+outweir resolve ID          Mark it as dealt with. New activity opens it again.
+outweir export              Every incident as JSON, for your records
+outweir explain ID          Ask your AI provider about an incident. Shows what is sent first.
+outweir learned             Destinations seen without a rule
+outweir suggest [--ai]      Turn those into rules for you to review, and list unwatched secret files
+outweir mode MODE [--now]   learn, guard, ask, enforce or isolate
+outweir questions           What Ask mode is blocking until you decide
+outweir allow ID            Allow it from now on, by adding a rule
+outweir refuse ID           Keep blocking it, and don't ask again
+outweir apply FILE [--now]  Try a new config
+outweir config              Show the config in use
+outweir confirm             Keep the last change
+outweir undo                Go back
+outweir packages [DIR]      Look for malicious and vulnerable packages. Needs no agent.
+                            --system checks what apt or dnf installed instead
+                            --all lists minor problems too
+outweir update [--install]  Look for a newer Outweir and check its signatures. --install replaces this one.
 
 Changes undo themselves after 5 minutes unless confirmed. --now skips that.
 Isolating takes effect at once and is kept.";
 
 fn socket() -> PathBuf {
-    std::env::var_os("SLUICE_SOCKET").map_or_else(|| SOCKET.into(), PathBuf::from)
+    std::env::var_os("OUTWEIR_SOCKET").map_or_else(|| SOCKET.into(), PathBuf::from)
 }
 
 fn call(request: &Request) -> Result<Response> {
@@ -68,10 +68,10 @@ fn status(s: &Status) {
         println!("Alerts    {} unsent. {}", s.unsent_alerts, s.alert_error.as_deref().unwrap_or(""));
     }
     if let Some(n) = s.confirm_seconds_left {
-        println!("Pending   undoes itself in {n} s unless you run `sluice confirm`");
+        println!("Pending   undoes itself in {n} s unless you run `outweir confirm`");
     }
     if !s.questions.is_empty() {
-        println!("Waiting   {} blocked until you answer. See `sluice questions`.", s.questions.len());
+        println!("Waiting   {} blocked until you answer. See `outweir questions`.", s.questions.len());
     }
     for p in &s.problems {
         println!("Problem   {p}");

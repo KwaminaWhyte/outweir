@@ -1,4 +1,4 @@
-//! The Sluice desktop app. Shows and changes agents; decides nothing about traffic itself.
+//! The Outweir desktop app. Shows and changes agents; decides nothing about traffic itself.
 mod app;
 mod assets;
 mod chat;
@@ -19,7 +19,7 @@ mod tray;
 mod tray_linux;
 mod workspaces;
 
-use app::Sluice;
+use app::Outweir;
 use gpui::{
     App, AppContext, Bounds, KeyBinding, Menu, MenuItem, TitlebarOptions, WindowBackgroundAppearance, WindowBounds, WindowOptions, actions,
     point, px, size,
@@ -27,10 +27,10 @@ use gpui::{
 use gpui_component::Root;
 use kit::Tokens;
 
-const ID: &str = "com.addens.sluice";
+const ID: &str = "com.addens.outweir";
 
 actions!(
-    sluice,
+    outweir,
     [
         Quit,
         Hide,
@@ -68,7 +68,7 @@ fn shortcuts(cx: &mut App) {
         KeyBinding::new("ctrl-tab", CycleNext, None),
         KeyBinding::new("ctrl-shift-tab", CyclePrevious, None),
     ]);
-    cx.set_menus([Menu::new("Sluice").items([MenuItem::action("Hide Sluice", Hide), MenuItem::action("Quit Sluice", Quit)])]);
+    cx.set_menus([Menu::new("Outweir").items([MenuItem::action("Hide Outweir", Hide), MenuItem::action("Quit Outweir", Quit)])]);
 }
 
 fn main() {
@@ -86,9 +86,10 @@ fn main() {
     }
     let screen = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
     if cfg!(target_os = "linux") && !screen("WAYLAND_DISPLAY") && !screen("DISPLAY") {
-        eprintln!("Sluice needs a desktop to show its window. On a server, use `sluice` instead.");
+        eprintln!("Outweir needs a desktop to show its window. On a server, use `outweir` instead.");
         std::process::exit(1);
     }
+    machines::keep_old_folder();
     gpui_platform::application().with_assets(assets::Assets).run(|cx: &mut App| {
         let preferences = preferences::Preferences::load().unwrap_or_else(|error| {
             eprintln!("Could not load preferences: {error}");
@@ -97,14 +98,14 @@ fn main() {
         cx.set_global(preferences);
         assets::fonts(cx);
         gpui_component::init(cx);
-        cx.set_app_identity(ID, "Sluice");
+        cx.set_app_identity(ID, "Outweir");
         Tokens::apply(cx.window_appearance(), None, cx);
         shortcuts(cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1080.), px(720.)), cx))),
             window_min_size: Some(size(px(860.), px(560.))),
             titlebar: Some(TitlebarOptions {
-                title: Some("Sluice".into()),
+                title: Some("Outweir".into()),
                 appears_transparent: cfg!(target_os = "macos"),
                 traffic_light_position: Some(point(px(16.), px(16.))),
             }),
@@ -125,7 +126,7 @@ fn main() {
                 // Settings can change while the app is in the background.
                 cx.observe_window_activation(window, |_, window, cx| Tokens::apply(window.appearance(), Some(window), cx))
                     .detach();
-                Sluice::new(machines::load(), link::start, window, cx)
+                Outweir::new(machines::load(), link::start, window, cx)
             });
             let target = view.downgrade();
             cx.on_system_notification_response(move |response, cx| {
@@ -153,7 +154,7 @@ fn main() {
                     window.minimize_window();
                     false
                 }),
-                Err(e) => eprintln!("closing the window will quit Sluice: {e:#}"),
+                Err(e) => eprintln!("closing the window will quit Outweir: {e:#}"),
             }
             cx.new(|cx| Root::new(view, window, cx))
         });

@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::{DnsPacket, Upload};
 use anyhow::{Context, Result};
 use aya::Pod;
-use sluice_model::{Dest, Event, FileId, Kind, is_interpreter};
+use outweir_model::{Dest, Event, FileId, Kind, is_interpreter};
 
 macro_rules! shared {
     ($(#[$m:meta])* struct $name:ident { $($f:ident: $t:ty),* $(,)? }) => {

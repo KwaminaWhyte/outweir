@@ -1,5 +1,5 @@
 [package]
-name = "sluice-cli"
+name = "outweir-cli"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -9,13 +9,13 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-sluice-client.workspace = true
-sluice-model.workspace = true
-sluice-protocol.workspace = true
-sluice-packages.workspace = true
-sluice-ai.workspace = true
-sluice-policy.workspace = true
-sluice-update.workspace = true
+outweir-client.workspace = true
+outweir-model.workspace = true
+outweir-protocol.workspace = true
+outweir-packages.workspace = true
+outweir-ai.workspace = true
+outweir-policy.workspace = true
+outweir-update.workspace = true
 toml.workspace = true
 serde.workspace = true
 rustix.workspace = true
@@ -23,5 +23,5 @@ anyhow.workspace = true
 serde_json.workspace = true
 
 [[bin]]
-name = "sluice"
+name = "outweir"
 path = "src/main.rs"

@@ -1,6 +1,6 @@
 # Roadmap
 
-**About 52% of v1 is done.** The Linux agent alone is about 73% done. These are estimates of effort, not measurements. Last updated 17 December 2026.
+**About 52% of v1 is done.** The Linux agent alone is about 73% done. These are estimates of effort, not measurements. Last updated 18 December 2026.
 
 | Milestone | Share of v1 | Done |
 |---|---|---|
@@ -51,7 +51,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 
 ## M2 Desktop app
 - [x] GPUI app on macOS: overview, incidents, review, rules, machines
-- [x] Manage Linux servers over SSH, with an account that can only run `sluice rpc`
+- [x] Manage Linux servers over SSH, with an account that can only run `outweir rpc`
 - [x] Review learned destinations and turn them into rules
 - [x] Mark an incident as dealt with; new activity opens it again
 - [x] Menu bar icon (macOS only)
@@ -76,11 +76,13 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Check installed system packages on Fedora, from its own list of updates
 - [x] SMS through the user's own Twilio account, with a daily limit
 - [x] Incident export
-- [x] Signed updates: `sluice update` checks a release against an offline root key and refuses altered, expired, replayed and older ones (`tests/update.sh`, with throwaway keys)
+- [x] Signed updates: `outweir update` checks a release against an offline root key and refuses altered, expired, replayed and older ones (`tests/update.sh`, with throwaway keys)
 - [ ] Publish releases (needs the real root key and a web address)
 - [ ] Outside security review
 
 Package checks and AI help came early because they don't depend on M2 to M4.
 
 ## Before the first public release
-- [ ] Final name and trademark check (the `sluice` crate name is taken)
+- [x] Renamed from Sluice to Outweir on 18 December 2026: `sluice` was taken on crates.io, npm, PyPI and Debian
+- [x] `outweir` was free on crates.io, npm, PyPI, RubyGems, Homebrew, Snap, GitHub, GitLab, Codeberg and Docker Hub, and the .com, .dev, .io, .sh and .app domains had no registration
+- [ ] Search the trademark registers, reserve the names (crate, GitHub organisation, domain, X handle) and rename the GitHub repository

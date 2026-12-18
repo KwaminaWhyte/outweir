@@ -1,4 +1,4 @@
-//! `sluiced`: the privileged agent. Without it, the last rules stay active in the kernel.
+//! `outweird`: the privileged agent. Without it, the last rules stay active in the kernel.
 #![cfg(target_os = "linux")]
 mod agent;
 mod containers;
@@ -28,11 +28,11 @@ pub struct Paths {
 
 fn paths(args: &[String]) -> Result<Paths> {
     let mut p = Paths {
-        config: "/etc/sluice/sluice.toml".into(),
-        state: "/var/lib/sluice".into(),
-        socket: sluice_protocol::SOCKET.into(),
+        config: "/etc/outweir/outweir.toml".into(),
+        state: "/var/lib/outweir".into(),
+        socket: outweir_protocol::SOCKET.into(),
         cgroup: "/sys/fs/cgroup".into(),
-        pins: "/sys/fs/bpf/sluice".into(),
+        pins: "/sys/fs/bpf/outweir".into(),
         engines: vec!["/run/docker.sock".into(), "/run/podman/podman.sock".into()],
         pods: pods::default_logs(),
         lsm: true,
@@ -67,20 +67,20 @@ fn main() -> Result<()> {
     let p = paths(rest)?;
     match command {
         "check" => {
-            let c = sluice_policy::Config::parse(&std::fs::read_to_string(&p.config)?)?;
+            let c = outweir_policy::Config::parse(&std::fs::read_to_string(&p.config)?)?;
             println!("{} is valid: {} rules, {} watches", p.config.display(), c.rule.len(), c.watch.len());
             Ok(())
         }
         "run" | "unload" => {
-            ensure!(rustix::process::geteuid().is_root(), "sluiced must run as root");
+            ensure!(rustix::process::geteuid().is_root(), "outweird must run as root");
             if command == "run" {
                 agent::run(p)
             } else {
-                sluice_sensor_linux::unload(&p.pins)
+                outweir_sensor_linux::unload(&p.pins)
             }
         }
         _ => bail!(
-            "usage: sluiced run|check|unload [--config FILE] [--state DIR] [--socket PATH] [--cgroup DIR] [--pins DIR] [--engine SOCKET] [--pods DIR]"
+            "usage: outweird run|check|unload [--config FILE] [--state DIR] [--socket PATH] [--cgroup DIR] [--pins DIR] [--engine SOCKET] [--pods DIR]"
         ),
     }
 }

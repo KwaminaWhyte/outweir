@@ -4,13 +4,13 @@ Run with ./dev.sh sh tests/run.sh, or as root inside a throwaway VM.
 """
 import atexit, base64, hashlib, hmac, http.server, json, os, shutil, socket, subprocess, sys, threading, time, urllib.parse
 
-BIN = os.environ.get("SLUICE_BIN", "/target/release")
+BIN = os.environ.get("OUTWEIR_BIN", "/target/release")
 HERE = os.path.dirname(os.path.abspath(__file__))
-CG, PINS, T = "/sys/fs/cgroup/sluice-test", "/sys/fs/bpf/sluice-test", os.environ.get("SLUICE_DIR", "/run/sluice-test")
-SOCK = f"{T}/run/sluice.sock"
+CG, PINS, T = "/sys/fs/cgroup/outweir-test", "/sys/fs/bpf/outweir-test", os.environ.get("OUTWEIR_DIR", "/run/outweir-test")
+SOCK = f"{T}/run/outweir.sock"
 OUT, BAD, GOOD = "10.77.0.2", 9001, 9002
 results, got = [], {}
-LSM = os.environ.get("SLUICE_LSM", "on")
+LSM = os.environ.get("OUTWEIR_LSM", "on")
 
 
 def sh(cmd, check=True):
@@ -32,22 +32,22 @@ def until(test, seconds=8):
 
 
 # ---------- the machine under test ----------
-sh(f"umount -R {T}; ip netns del sluice-out; ip link del sl0", check=False)
+sh(f"umount -R {T}; ip netns del outweir-out; ip link del sl0", check=False)
 shutil.rmtree(T, ignore_errors=True)
 os.makedirs(T)
-if "SLUICE_DIR" not in os.environ:
+if "OUTWEIR_DIR" not in os.environ:
     sh(f"mount -t tmpfs tmpfs {T}")
 for kind, where in (("bpf", "/sys/fs/bpf"), ("securityfs", "/sys/kernel/security")):
     if not os.path.ismount(where):
         sh(f"mount -t {kind} none {where}", check=False)
-subprocess.run([f"{BIN}/sluiced", "unload", "--pins", PINS], capture_output=True)
+subprocess.run([f"{BIN}/outweird", "unload", "--pins", PINS], capture_output=True)
 for c in ("", "/system.slice", "/system.slice/api.service"):
     os.makedirs(CG + c, exist_ok=True)
-sh("ip netns add sluice-out && ip link add sl0 type veth peer name sl1 netns sluice-out")
+sh("ip netns add outweir-out && ip link add sl0 type veth peer name sl1 netns outweir-out")
 sh("ip addr add 10.77.0.1/24 dev sl0 && ip -6 addr add fd77::1/64 dev sl0 nodad && ip link set sl0 up")
-n = "ip netns exec sluice-out "
+n = "ip netns exec outweir-out "
 sh(f"{n} ip addr add 10.77.0.2/24 dev sl1 && {n} ip -6 addr add fd77::2/64 dev sl1 nodad && {n} ip link set sl1 up && {n} ip link set lo up")
-recv = subprocess.Popen(["ip", "netns", "exec", "sluice-out", sys.executable, f"{HERE}/receiver.py", str(BAD), str(GOOD)], stdout=subprocess.PIPE, text=True)
+recv = subprocess.Popen(["ip", "netns", "exec", "outweir-out", sys.executable, f"{HERE}/receiver.py", str(BAD), str(GOOD)], stdout=subprocess.PIPE, text=True)
 # Left running, it would keep the caller's shell open when a test run stops early.
 atexit.register(recv.kill)
 assert "ready" in recv.stdout.readline()
@@ -83,8 +83,8 @@ class Hook(http.server.BaseHTTPRequestHandler):
             texts.append((self.path, login, dict(urllib.parse.parse_qsl(body.decode()))))
             self.send_response(201)
             return self.end_headers()
-        want = hmac.new(b"0123456789abcdef-test", self.headers["X-Sluice-Time"].encode() + b"." + body, hashlib.sha256).hexdigest()
-        hooks.append((hmac.compare_digest(want, self.headers["X-Sluice-Signature"]), json.loads(body)))
+        want = hmac.new(b"0123456789abcdef-test", self.headers["X-Outweir-Time"].encode() + b"." + body, hashlib.sha256).hexdigest()
+        hooks.append((hmac.compare_digest(want, self.headers["X-Outweir-Signature"]), json.loads(body)))
         self.send_response(204)
         self.end_headers()
 
@@ -142,7 +142,7 @@ secret_file = "{T}/hook.key"
 host = "127.0.0.1"
 port = 2525
 tls = "none"
-from = "sluice@example.com"
+from = "outweir@example.com"
 to = ["owner@example.com"]
 [alerts.sms]
 url = "http://127.0.0.1:8088"
@@ -165,10 +165,10 @@ def start(mode, extra="", keep=False):
     stop()
     if not keep:
         shutil.rmtree(f"{T}/state", ignore_errors=True)
-    open(f"{T}/sluice.toml", "w").write(config(mode, extra))
+    open(f"{T}/outweir.toml", "w").write(config(mode, extra))
     log = open(f"{T}/agent.log", "w")
     agent = subprocess.Popen(
-        [f"{BIN}/sluiced", "run", "--config", f"{T}/sluice.toml", "--state", f"{T}/state", "--socket", SOCK, "--cgroup", CG, "--pins", PINS, "--lsm", LSM, "--engine", f"{T}/engine.sock", "--pods", f"{T}/pods"],
+        [f"{BIN}/outweird", "run", "--config", f"{T}/outweir.toml", "--state", f"{T}/state", "--socket", SOCK, "--cgroup", CG, "--pins", PINS, "--lsm", LSM, "--engine", f"{T}/engine.sock", "--pods", f"{T}/pods"],
         stdout=log, stderr=log,
     )
     # An emulated machine needs most of eight seconds for an old kernel to check the program.
@@ -269,7 +269,7 @@ os.makedirs(pkg)
 open(f"{pkg}/postinstall.py", "w").write("import socket,time\n" + READ + "try:\n " + send(BAD).strip() + "\nexcept OSError: pass\ntime.sleep(.3)\n")
 nothing_leaves("guard: an install script started by a relative name", f"subprocess.run([sys.executable,'postinstall.py'],cwd='{pkg}')")
 check("incident: names the package the script came from", until(lambda: any(f"{pkg}/postinstall.py" in p for i in incidents() for p in i["programs"]), 3))
-report = lambda i: subprocess.run([f"{BIN}/sluice", "show", i["id"]], env={"SLUICE_SOCKET": SOCK}, capture_output=True, text=True).stdout
+report = lambda i: subprocess.run([f"{BIN}/outweir", "show", i["id"]], env={"OUTWEIR_SOCKET": SOCK}, capture_output=True, text=True).stdout
 check("incident: the report lists that package", any("Package   npm left-pad2" in report(i) for i in incidents() if any(pkg in p for p in i["programs"])))
 nothing_leaves("guard: read through a hard link", f"open('{T}/hardlink').read()\n" + send(BAD))
 nothing_leaves("guard: IPv6", READ + send(BAD, "fd77::2"))
@@ -414,8 +414,8 @@ os.wait(); d=bytes({look}).rstrip(b'\\0'); print(len(d),flush=True); {send(BAD)}
 
 
 FILE = f"open('{T}/shared','w+b').truncate(4096); f=open('{T}/shared','r+b'); "
-POSIX = "open('/dev/shm/sluice-test','w+b').truncate(4096); f=open('/dev/shm/sluice-test','r+b')"
-OWN = "w=mmap.mmap(os.open('/dev/shm/sluice-test',os.O_RDWR),4096); w[:len(d)]=d"
+POSIX = "open('/dev/shm/outweir-test','w+b').truncate(4096); f=open('/dev/shm/outweir-test','r+b')"
+OWN = "w=mmap.mmap(os.open('/dev/shm/outweir-test',os.O_RDWR),4096); w[:len(d)]=d"
 followed("memory: shared between a parent and its child", shared("mmap.mmap(-1,4096)"))
 followed("memory: a file made with memfd_create", shared("mmap.mmap(fd,4096)", first="fd=os.memfd_create('x'); os.ftruncate(fd,4096)"))
 followed("memory: POSIX shared memory, mapped by each on its own", shared("mmap.mmap(f.fileno(),4096)", OWN, first=POSIX))
@@ -516,17 +516,17 @@ before = got.get(BAD, 0)
 p.communicate("\n")
 time.sleep(0.3)
 check("agent restarted: earlier marks are remembered", got.get(BAD, 0) == before)
-r = run(f"open('{T}/agent.log').read(); open('{T}/state/sluice.db','rb').read()\n" + send(BAD))
+r = run(f"open('{T}/agent.log').read(); open('{T}/state/outweir.db','rb').read()\n" + send(BAD))
 check("agent restarted: the agent isn't mistaken for a thief", r.returncode == 0, r.stderr[-200:])
 check("agent restarted: only one set of hooks remains", len([d for d in os.listdir(PINS) if d.startswith("links-")]) == 1)
 
 # ---------- enforce mode and rules ----------
-sh(f"grep -q sluice-host /etc/hosts || echo '{OUT} sluice-host' >> /etc/hosts")
+sh(f"grep -q outweir-host /etc/hosts || echo '{OUT} outweir-host' >> /etc/hosts")
 RULES = f"""
 [[rule]]
 name = "api binary"
 who = {{ exe = "{T}/api" }}
-where = {{ host = "sluice-host", port = {BAD} }}
+where = {{ host = "outweir-host", port = {BAD} }}
 [[rule]]
 name = "api unit"
 who = {{ unit = "api.service" }}
@@ -568,22 +568,22 @@ run(send(BAD), exe="/usr/bin/python3")
 check("ask: a retry isn't a second question", until(lambda: questions()[0]["count"] >= 2) and len(questions()) == 1, str(questions()))
 check("ask: no incident for it", not incidents(), str(incidents()))
 check("ask: an interpreter can't be allowed with one click", questions()[0]["cannot"] and "error" in answer(questions()[0], True))
-TOOL = "/usr/bin/sluice-test-tool"
+TOOL = "/usr/bin/outweir-test-tool"
 shutil.copy(os.path.realpath(sys.executable), TOOL)
 run(send(BAD), exe=TOOL)
 asked = lambda: next((q for q in questions() if q["program"].startswith(TOOL)), None)
 check("ask: another program, another question", until(asked), str(questions()))
-open(f"{T}/sluice.toml", "a").write("# edited by hand\n")
+open(f"{T}/outweir.toml", "a").write("# edited by hand\n")
 check("ask: yes doesn't overwrite edits made by hand", "error" in answer(asked(), True))
-text = open(f"{T}/sluice.toml").read().replace("# edited by hand\n", "")
-open(f"{T}/sluice.toml", "w").write(text)
+text = open(f"{T}/outweir.toml").read().replace("# edited by hand\n", "")
+open(f"{T}/outweir.toml", "w").write(text)
 ask({"mode": {"mode": "enforce", "confirm_within": 300}})
 ask({"mode": {"mode": "ask", "confirm_within": 300}})
 run(send(BAD), exe=TOOL)
 until(asked)
 check("ask: yes is accepted", "done" in answer(asked(), True))
 arrives("ask: yes lets the next try through", BAD, send(BAD), exe=TOOL)
-check("ask: yes is saved at once", TOOL in open(f"{T}/sluice.toml").read())
+check("ask: yes is saved at once", TOOL in open(f"{T}/outweir.toml").read())
 check("ask: yes doesn't keep a change on trial", ask("status")["status"]["confirm_seconds_left"] is not None)
 ask("undo")
 arrives("ask: yes survives undoing that change", BAD, send(BAD), exe=TOOL)
@@ -668,7 +668,7 @@ ask({"resolve": {"id": one, "resolved": True}})
 check("incidents: can be marked as dealt with", state())
 run(send(BAD), unit=scope(DB_ID))
 check("incidents: new activity opens it again", until(lambda: not state(), 3))
-out = subprocess.run([f"{BIN}/sluice", "export"], env={"SLUICE_SOCKET": SOCK}, capture_output=True, text=True).stdout
+out = subprocess.run([f"{BIN}/outweir", "export"], env={"OUTWEIR_SOCKET": SOCK}, capture_output=True, text=True).stdout
 check("export: every incident, as JSON", [i["id"] for i in json.loads(out)][:100] == [i["id"] for i in incidents()])
 check("incidents: an unknown ID is refused", "error" in ask({"resolve": {"id": "nope", "resolved": True}}))
 run(send(BAD + 2), unit="/system.slice/api.service")
@@ -700,16 +700,16 @@ for top in ("/kubepods/burstable", "/kubepods", "/kubepods.slice/kubepods-bestef
         pass
 
 # ---------- safe changes ----------
-saved = open(f"{T}/sluice.toml").read()
+saved = open(f"{T}/outweir.toml").read()
 ask({"apply": {"config": config("learn"), "confirm_within": 2}})
 arrives("apply: new config is active at once", BAD, send(BAD))
 time.sleep(2.5)
 nothing_leaves("apply: undone when not confirmed", send(BAD))
-check("apply: file untouched until confirmed", open(f"{T}/sluice.toml").read() == saved)
+check("apply: file untouched until confirmed", open(f"{T}/outweir.toml").read() == saved)
 check("apply: a bad config is refused", "error" in ask({"apply": {"config": 'mode = "lern"', "confirm_within": None}}))
 ask({"apply": {"config": config("learn"), "confirm_within": 60}})
 ask("confirm")
-check("apply: saved once confirmed", 'mode = "learn"' in open(f"{T}/sluice.toml").read())
+check("apply: saved once confirmed", 'mode = "learn"' in open(f"{T}/outweir.toml").read())
 
 # ---------- learn mode ----------
 arrives("learn: theft is allowed but reported", BAD, READ + send(BAD, size=5000))
@@ -744,7 +744,7 @@ def as_nobody():
     os.setuid(65534)
 
 
-r = subprocess.run([f"{BIN}/sluice", "mode", "learn", "--now"], env={"SLUICE_SOCKET": SOCK}, capture_output=True, text=True, preexec_fn=as_nobody)
+r = subprocess.run([f"{BIN}/outweir", "mode", "learn", "--now"], env={"OUTWEIR_SOCKET": SOCK}, capture_output=True, text=True, preexec_fn=as_nobody)
 check("control: ordinary users can't change the mode", r.returncode != 0 and ask("status")["status"]["mode"] == "isolate")
 s = socket.socket(socket.AF_UNIX)
 s.connect(SOCK)
@@ -876,10 +876,10 @@ open(f"{T}/ai.toml", "w").write('mode = "learn"\n[ai]\nprovider = "openai-compat
 
 
 def cli(*args, conf="ai.toml"):
-    return subprocess.run([f"{BIN}/sluice", *args], env={"SLUICE_SOCKET": SOCK, "SLUICE_CONFIG": f"{T}/{conf}"}, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    return subprocess.run([f"{BIN}/outweir", *args], env={"OUTWEIR_SOCKET": SOCK, "OUTWEIR_CONFIG": f"{T}/{conf}"}, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 
 
-r = cli("explain", which, conf="sluice.toml")
+r = cli("explain", which, conf="outweir.toml")
 check("ai: off unless configured", r.returncode != 0 and "AI help is off" in r.stderr and not prompts, r.stderr)
 r = cli("explain", which)
 check("ai: nothing is sent without a yes", r.returncode != 0 and not prompts and "credentials" in r.stderr, r.stderr)
@@ -887,14 +887,14 @@ r = cli("explain", which, "--yes")
 check("ai: explains an incident, without root or links", "AI" in r.stdout and "[link removed]" in r.stdout and "evil" not in r.stdout, r.stdout + r.stderr)
 check("ai: only what was shown is sent, never values", len(prompts) == 1 and prompts[0]["messages"][1]["content"] in r.stderr and "FAKE" not in json.dumps(prompts))
 run("socket.socket(2,3,1)")
-rpc = subprocess.run([f"{BIN}/sluice", "rpc"], env={"SLUICE_SOCKET": SOCK}, input='"status"\n"config"\n"undo"\n', capture_output=True, text=True)
+rpc = subprocess.run([f"{BIN}/outweir", "rpc"], env={"OUTWEIR_SOCKET": SOCK}, input='"status"\n"config"\n"undo"\n', capture_output=True, text=True)
 rows = [json.loads(l) for l in rpc.stdout.splitlines()]
 check("rpc: one connection carries many requests", [list(r)[0] for r in rows] == ["status", "config", "error"], rpc.stdout[-300:] + rpc.stderr)
 r = cli("suggest")
 check("learn: raw sockets are listed before Enforce refuses them", "packet_programs" in r.stdout, r.stdout[-500:])
 open(f"{T}/suggested.toml", "w").write('mode = "enforce"\n' + r.stdout)
 check("suggest: a place that secrets went to is off", "part of incident" in r.stdout and not any(str(BAD) in x and not x.startswith("#") for x in r.stdout.splitlines()), r.stdout[-900:])
-r = subprocess.run([f"{BIN}/sluiced", "check", "--config", f"{T}/suggested.toml"], capture_output=True, text=True)
+r = subprocess.run([f"{BIN}/outweird", "check", "--config", f"{T}/suggested.toml"], capture_output=True, text=True)
 check("suggest: the output is a valid config", r.returncode == 0, r.stderr)
 
 # ---------- flood ----------
@@ -934,7 +934,7 @@ time.sleep(10)
 idle = (cpu() - c0) / os.sysconf("SC_CLK_TCK") / 10 * 100
 rss = int(next(l for l in open(f"/proc/{agent.pid}/status") if l.startswith("VmRSS")).split()[1]) / 1024
 stop()
-subprocess.run([f"{BIN}/sluiced", "unload", "--pins", PINS], check=True)
+subprocess.run([f"{BIN}/outweird", "unload", "--pins", PINS], check=True)
 check("unload: removes every hook", not os.path.exists(PINS))
 arrives("unload: traffic flows again", BAD, READ + send(BAD))
 off = list(map(float, run(BENCH).stdout.split()))

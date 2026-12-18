@@ -10,18 +10,18 @@ publish = false
 license = "Apache-2.0"
 
 [workspace.dependencies]
-sluice-model = { path = "crates/model" }
-sluice-policy = { path = "crates/policy" }
-sluice-client = { path = "crates/client" }
-sluice-correlate = { path = "crates/correlate" }
-sluice-dns = { path = "crates/dns" }
-sluice-packages = { path = "crates/packages" }
-sluice-store = { path = "crates/store" }
-sluice-update = { path = "crates/update" }
-sluice-ai = { path = "crates/ai" }
-sluice-alert = { path = "crates/alert" }
-sluice-protocol = { path = "crates/protocol" }
-sluice-sensor-linux = { path = "crates/sensor-linux" }
+outweir-model = { path = "crates/model" }
+outweir-policy = { path = "crates/policy" }
+outweir-client = { path = "crates/client" }
+outweir-correlate = { path = "crates/correlate" }
+outweir-dns = { path = "crates/dns" }
+outweir-packages = { path = "crates/packages" }
+outweir-store = { path = "crates/store" }
+outweir-update = { path = "crates/update" }
+outweir-ai = { path = "crates/ai" }
+outweir-alert = { path = "crates/alert" }
+outweir-protocol = { path = "crates/protocol" }
+outweir-sensor-linux = { path = "crates/sensor-linux" }
 anyhow = "1"
 aya = "=0.16.0"
 aya-obj = "=0.6.0"

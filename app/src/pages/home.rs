@@ -1,5 +1,5 @@
 use crate::{
-    app::{Page, Sluice, is_open},
+    app::{Outweir, Page, is_open},
     kit::{Tokens, col, heading, page_body, panel, quiet, row},
     motion::{breathe, enter},
     settings::Section,
@@ -12,9 +12,9 @@ use gpui_component::{
     input::Textarea,
 };
 use gpui_kit_assets::IconName;
-use sluice_ai::Role;
+use outweir_ai::Role;
 
-impl Sluice {
+impl Outweir {
     pub fn home_page(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
         let has_chat = !self.chat.history.is_empty();
         let enabled = self.preferences.assistant.enabled;
@@ -107,7 +107,7 @@ impl Sluice {
                                     .text_size(px(t.small))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(if user { t.accent } else { t.mute })
-                                    .child(if user { "You" } else { "Sluice AI" }),
+                                    .child(if user { "You" } else { "Outweir AI" }),
                             )
                             .child(div().child(message.text.clone()))
                     })),
@@ -162,7 +162,7 @@ impl Sluice {
                     )
                     .child(
                         quiet(
-                            "This is the exact conversation and evidence sent with Sluice’s fixed instructions.",
+                            "This is the exact conversation and evidence sent with Outweir’s fixed instructions.",
                             t,
                         )
                         .text_size(px(t.small)),

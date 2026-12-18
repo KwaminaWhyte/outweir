@@ -19,8 +19,8 @@ fn release(version: &str, sequence: u64) -> Release {
         expires: 2000,
         share: 100,
         files: vec![Entry {
-            name: "sluice_1.2.3_arm64.deb".into(),
-            package: "sluice".into(),
+            name: "outweir_1.2.3_arm64.deb".into(),
+            package: "outweir".into(),
             kind: "deb".into(),
             arch: "aarch64".into(),
             size: 3,
@@ -49,8 +49,8 @@ fn a_signed_list_is_accepted_and_remembered() {
     let (r, seen) = verify(&list(&m, &release("1.2.3", 9)), &roots, Seen::default(), 1000).unwrap();
     assert_eq!(r.version, "1.2.3");
     assert_eq!(seen, Seen { keys: 5, release: 9 });
-    assert_eq!(r.file("sluice", "deb", "aarch64").unwrap().size, 3);
-    assert!(r.file("sluice", "rpm", "aarch64").is_err());
+    assert_eq!(r.file("outweir", "deb", "aarch64").unwrap().size, 3);
+    assert!(r.file("outweir", "rpm", "aarch64").is_err());
 }
 
 #[test]
@@ -133,14 +133,14 @@ fn a_staged_release_reaches_its_share_of_machines() {
 
 #[test]
 fn package_files_are_described_by_their_names() {
-    let dir = std::env::temp_dir().join(format!("sluice-update-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("outweir-update-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("sluice-desktop-0.1.0-1.x86_64.rpm");
+    let path = dir.join("outweir-desktop-0.1.0-1.x86_64.rpm");
     std::fs::write(&path, b"abc").unwrap();
     let e = describe(&path).unwrap();
     assert_eq!(
         (e.package.as_str(), e.kind.as_str(), e.arch.as_str(), e.size),
-        ("sluice-desktop", "rpm", "x86_64", 3)
+        ("outweir-desktop", "rpm", "x86_64", 3)
     );
     assert_eq!(e.sha256, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     assert!(describe(&dir.join("notes.txt")).is_err());

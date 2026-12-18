@@ -6,7 +6,7 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
-use sluice_client::Target;
+use outweir_client::Target;
 
 fn home() -> Option<PathBuf> {
     if cfg!(test) {
@@ -16,23 +16,45 @@ fn home() -> Option<PathBuf> {
 }
 
 fn file() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("SLUICE_APP_DIR") {
+    if let Some(dir) = std::env::var_os("OUTWEIR_APP_DIR") {
         return Some(PathBuf::from(dir).join("machines.json"));
     }
     let folder = if cfg!(target_os = "macos") {
-        "Library/Application Support/Sluice"
+        "Library/Application Support/Outweir"
     } else {
-        ".config/sluice"
+        ".config/outweir"
     };
     Some(home()?.join(folder).join("machines.json"))
 }
 
+/// The app had another name once. Its folder moves to the new name, once, and never over one that is there.
+pub fn keep_old_folder() {
+    if std::env::var_os("OUTWEIR_APP_DIR").is_some() {
+        return;
+    }
+    let (old, new) = if cfg!(target_os = "macos") {
+        ("Library/Application Support/Sluice", "Library/Application Support/Outweir")
+    } else {
+        (".config/sluice", ".config/outweir")
+    };
+    if let Some(home) = home() {
+        adopt(&home.join(old), &home.join(new));
+    }
+}
+
+fn adopt(old: &Path, new: &Path) {
+    if old.is_dir() && new.symlink_metadata().is_err() {
+        // Best effort: without it the app starts with nothing saved, as a new one would.
+        let _ = fs::rename(old, new);
+    }
+}
+
 /// The agent on this machine, if there is one. Only root may use its socket.
 fn here() -> Option<Target> {
-    if let Some(path) = std::env::var_os("SLUICE_SOCKET") {
+    if let Some(path) = std::env::var_os("OUTWEIR_SOCKET") {
         return Some(Target::Local(path.into()));
     }
-    (cfg!(target_os = "linux") && Path::new("/usr/bin/sluiced").exists()).then_some(Target::Admin)
+    (cfg!(target_os = "linux") && Path::new("/usr/bin/outweird").exists()).then_some(Target::Admin)
 }
 
 /// This machine first, then the saved servers.
@@ -124,5 +146,25 @@ mod tests {
             assert!(check(bad, &known).is_err(), "{bad}");
         }
         assert_eq!(check(" ama@web-2 ", &known).unwrap(), "ama@web-2");
+    }
+
+    #[test]
+    fn the_old_folder_is_moved_once_and_never_over_a_new_one() {
+        let dir = std::env::temp_dir().join(format!("outweir-adopt-{}", std::process::id()));
+        let (old, new) = (dir.join("old"), dir.join("new"));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("machines.json"), "[\"web-1\"]").unwrap();
+        adopt(&old, &new);
+        assert!(!old.exists());
+        assert_eq!(fs::read_to_string(new.join("machines.json")).unwrap(), "[\"web-1\"]");
+
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("machines.json"), "[]").unwrap();
+        adopt(&old, &new);
+        assert!(old.exists(), "a folder that is already there is left alone");
+        assert_eq!(fs::read_to_string(new.join("machines.json")).unwrap(), "[\"web-1\"]");
+        adopt(&dir.join("missing"), &dir.join("other"));
+        assert!(!dir.join("other").exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -1,5 +1,5 @@
 //! M0 spike: a live list of 10,000 connections in GPUI, with a built-in benchmark.
-//! `SLUICE_BENCH=1` scrolls for five seconds, prints the numbers and quits.
+//! `OUTWEIR_BENCH=1` scrolls for five seconds, prints the numbers and quits.
 mod tokens;
 
 use std::{
@@ -210,7 +210,7 @@ fn bench(frames: Rc<RefCell<Vec<f64>>>, last: Instant, start: Instant, view: gpu
                 at(1.),
                 view.read(cx).rows.len()
             );
-            if std::env::var_os("SLUICE_HOLD").is_none() {
+            if std::env::var_os("OUTWEIR_HOLD").is_none() {
                 cx.quit();
             }
             return;
@@ -225,13 +225,13 @@ fn bench(frames: Rc<RefCell<Vec<f64>>>, last: Instant, start: Instant, view: gpu
 }
 
 fn main() {
-    let launched = std::env::var("SLUICE_T0").ok().and_then(|v| v.parse::<f64>().ok());
+    let launched = std::env::var("OUTWEIR_T0").ok().and_then(|v| v.parse::<f64>().ok());
     gpui_platform::application().run(move |cx: &mut App| {
         let bounds = Bounds::centered(None, size(px(920.), px(620.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("Sluice".into()),
+                title: Some("Outweir".into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -267,7 +267,7 @@ fn main() {
                 if let (Some(t0), Ok(now)) = (launched, SystemTime::now().duration_since(UNIX_EPOCH)) {
                     println!("first_frame={:.0}ms", now.as_secs_f64() * 1000. - t0);
                 }
-                if std::env::var_os("SLUICE_BENCH").is_some() {
+                if std::env::var_os("OUTWEIR_BENCH").is_some() {
                     bench(Rc::default(), Instant::now(), Instant::now(), probe, window);
                 }
             });

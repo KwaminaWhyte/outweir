@@ -5,6 +5,6 @@
 cd "$(dirname "$0")" || exit 1
 [ -z "${APP:-}" ] && file=dev || file=app
 tag="${APP:+-app}${PLATFORM:+-$(echo "$PLATFORM" | tr / -)}"
-docker build -q ${PLATFORM:+--platform "$PLATFORM"} -t "sluice-dev$tag" -f "Dockerfile.$file" . >/dev/null || exit 1
+docker build -q ${PLATFORM:+--platform "$PLATFORM"} -t "outweir-dev$tag" -f "Dockerfile.$file" . >/dev/null || exit 1
 exec docker run --rm --privileged --pid=host ${PLATFORM:+--platform "$PLATFORM"} -v "$PWD":/src \
-  -v sluice-cargo:/usr/local/cargo/registry -v "sluice-target$tag":/target -e CARGO_TARGET_DIR=/target "sluice-dev$tag" "$@"
+  -v outweir-cargo:/usr/local/cargo/registry -v "outweir-target$tag":/target -e CARGO_TARGET_DIR=/target "outweir-dev$tag" "$@"

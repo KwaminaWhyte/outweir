@@ -1,5 +1,5 @@
 use crate::{
-    app::{Sluice, popup},
+    app::{Outweir, popup},
     kit::{Tokens, code, col, heading, page_body, page_head, panel, quiet, row},
     preferences::{AiProvider, Family, Scheme},
     settings::{Section, numbers},
@@ -14,7 +14,7 @@ use gpui_component::{
 };
 use gpui_kit_assets::IconName;
 
-impl Sluice {
+impl Outweir {
     fn setting_field(&self, key: &str, label: &str, t: Tokens) -> Div {
         let id = key.to_string();
         row()
@@ -77,7 +77,7 @@ impl Sluice {
             Section::Appearance => {
                 let scheme = self.settings.draft.appearance.scheme;
                 content = content
-                    .child(heading("Make Sluice feel like you", t))
+                    .child(heading("Make Outweir feel like you", t))
                     .child(quiet("Choose a theme, then fine-tune every surface and status color.", t))
                     .child(
                         row().gap_2().flex_wrap().children(
@@ -300,7 +300,7 @@ impl Sluice {
                 content = content
                     .child(heading("Keep the important things close", t))
                     .child(quiet(
-                        "Critical incidents appear as system notifications while Sluice is running.",
+                        "Critical incidents appear as system notifications while Outweir is running.",
                         t,
                     ))
                     .child(
@@ -318,7 +318,7 @@ impl Sluice {
                                         .label("System notification settings")
                                         .on_click(|_, _, cx| {
                                             cx.open_url(
-                                                "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.addens.sluice",
+                                                "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.addens.outweir",
                                             )
                                         }),
                                 )

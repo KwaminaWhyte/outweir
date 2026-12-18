@@ -1,5 +1,5 @@
 //! Open machine workspaces. Closing a tab never stops an agent or removes a machine.
-use crate::app::{ConnectionView, IncidentFilter, Page, Row, Sluice};
+use crate::app::{ConnectionView, IncidentFilter, Outweir, Page, Row};
 use gpui::{Context, Window};
 use gpui_component::WindowExt;
 use std::collections::HashSet;
@@ -14,7 +14,7 @@ pub struct Workspace {
     pub editing: bool,
     pub draft: String,
 }
-impl Sluice {
+impl Outweir {
     pub fn remember_workspace(&mut self, cx: &Context<Self>) {
         if !self.page.is_workspace() {
             return;

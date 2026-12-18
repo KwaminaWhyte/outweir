@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use sluice_model::{CONTAINER, POD};
+use outweir_model::{CONTAINER, POD};
 
 use crate::{
     containers::{self, Container},

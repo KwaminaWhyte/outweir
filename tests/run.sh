@@ -6,4 +6,4 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings
 cargo test --workspace --quiet
 cargo build --release --workspace --quiet
 python3 tests/attack.py
-SLUICE_LSM=off python3 tests/attack.py
+OUTWEIR_LSM=off python3 tests/attack.py

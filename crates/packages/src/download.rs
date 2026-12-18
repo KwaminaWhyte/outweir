@@ -44,7 +44,7 @@ pub(crate) fn file(url: &str, etag: Option<&str>, to: &Path) -> Result<Option<(F
             request = request.header("If-None-Match", e);
         }
         match request.call() {
-            // Under a rule by name, Sluice allows an address a moment after the lookup that gave it.
+            // Under a rule by name, Outweir allows an address a moment after the lookup that gave it.
             Err(ureq::Error::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied && tries < 3 => {
                 tries += 1;
                 std::thread::sleep(Duration::from_millis(500));

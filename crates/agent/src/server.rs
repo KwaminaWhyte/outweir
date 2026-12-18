@@ -15,8 +15,8 @@ use std::{
 };
 
 use anyhow::{Context, Result};
+use outweir_protocol::{MAX_REQUEST, Request, Response};
 use rustix::event::{PollFd, PollFlags, poll};
-use sluice_protocol::{MAX_REQUEST, Request, Response};
 
 /// What wakes the main loop.
 pub enum Call {
@@ -81,7 +81,7 @@ fn answer(mut stream: UnixStream, calls: &Sender<Call>) -> Result<()> {
     let reply = if uid.is_root() {
         ask(&stream, calls)
     } else {
-        Response::Error("only root can control Sluice".into())
+        Response::Error("only root can control Outweir".into())
     };
     let mut line = serde_json::to_vec(&reply)?;
     line.push(b'\n');
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn only_a_folder_made_here_is_closed() {
-        let shared = std::env::temp_dir().join(format!("sluice-socket-{}", std::process::id()));
+        let shared = std::env::temp_dir().join(format!("outweir-socket-{}", std::process::id()));
         fs::create_dir_all(&shared).expect("folder");
         fs::set_permissions(&shared, fs::Permissions::from_mode(0o755)).expect("mode");
         let mode = |p: &Path| fs::metadata(p).expect("there").permissions().mode() & 0o777;

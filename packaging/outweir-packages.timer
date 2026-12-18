@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily Sluice package check
+Description=Daily Outweir package check
 
 [Timer]
 OnBootSec=10min

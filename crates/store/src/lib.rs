@@ -2,9 +2,9 @@
 use std::path::Path;
 
 use anyhow::Result;
+use outweir_correlate::{KEEP_HOURS, Row as Upload};
+use outweir_model::Incident;
 use rusqlite::{Connection, OptionalExtension, params};
-use sluice_correlate::{KEEP_HOURS, Row as Upload};
-use sluice_model::Incident;
 
 const KEEP_SECONDS: i64 = 30 * 24 * 3600;
 

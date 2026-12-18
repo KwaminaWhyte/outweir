@@ -1,9 +1,9 @@
 //! Ask mode: blocked connections that wait for a person to decide.
 use std::collections::HashSet;
 
-use sluice_policy::suggest;
-use sluice_protocol::Question;
-use sluice_store::Seen;
+use outweir_policy::suggest;
+use outweir_protocol::Question;
+use outweir_store::Seen;
 
 /// A program that tries many places must not bury the person in questions.
 const MAX: usize = 20;

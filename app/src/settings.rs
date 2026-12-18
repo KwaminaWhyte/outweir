@@ -1,6 +1,6 @@
 //! Editable preference fields. Validation, preview, application and persistence share one model.
 use crate::{
-    app::Sluice,
+    app::Outweir,
     kit::Tokens,
     preferences::{AiProvider, Appearance, Preferences, ProviderProfile},
 };
@@ -28,7 +28,7 @@ pub struct SettingsState {
     _watch: Vec<Subscription>,
 }
 impl SettingsState {
-    pub fn new(p: &Preferences, window: &mut Window, cx: &mut ViewContext<Sluice>) -> Self {
+    pub fn new(p: &Preferences, window: &mut Window, cx: &mut ViewContext<Outweir>) -> Self {
         let mut fields = BTreeMap::new();
         let mut watch = vec![];
         let mut add = |key: String, value: String| {
@@ -154,7 +154,7 @@ pub fn numbers(p: &Preferences) -> [(&'static str, &'static str, f32); 14] {
         ("tab_height", "Tab height", l.tab_height),
     ]
 }
-impl Sluice {
+impl Outweir {
     pub fn select_provider(&mut self, provider: AiProvider, window: &mut Window, cx: &mut ViewContext<Self>) {
         let old = self.settings.draft.assistant.provider;
         if old == provider {

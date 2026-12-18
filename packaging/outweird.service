@@ -1,16 +1,16 @@
 [Unit]
-Description=Sluice outbound traffic guard
+Description=Outweir outbound traffic guard
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=notify
-ExecStart=/usr/bin/sluiced run
+ExecStart=/usr/bin/outweird run
 Restart=always
 RestartSec=2
-StateDirectory=sluice
+StateDirectory=outweir
 StateDirectoryMode=0700
-RuntimeDirectory=sluice
+RuntimeDirectory=outweir
 RuntimeDirectoryMode=0700
 
 [Install]
