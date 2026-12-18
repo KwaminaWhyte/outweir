@@ -1,6 +1,8 @@
 //! Optional help from the user's own AI provider. It explains and suggests; it never decides.
 //! Program names, paths and domains can be chosen by an attacker, so they are sent as data,
 //! the model gets no tools, and only answers in a fixed shape are accepted.
+mod chat;
+mod models;
 mod provider;
 mod redact;
 
@@ -9,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sluice_model::{Exposure, Incident};
 
-pub use provider::send;
+pub use chat::{ChatReply, Message, Role, chat, read_chat};
+pub use models::models;
+pub use provider::{local_models, send, send_chat};
 pub use redact::Redactor;
 
 const RULES: &str = "You help people understand reports from Sluice, a tool that watches which programs on a computer \

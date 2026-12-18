@@ -9,6 +9,15 @@ icon_assets!(
     [
         ArrowRight,
         ArrowLeft,
+        ArrowUp,
+        House,
+        Sparkles,
+        Palette,
+        Type,
+        SlidersHorizontal,
+        Bell,
+        Plus,
+        X,
         Check,
         ChevronRight,
         CircleAlert,
@@ -31,6 +40,9 @@ pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == "flow.svg" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/flow.svg"))));
+        }
         if path == "sluice-icon.png" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../../packaging/macos/icon.png"))));
         }

@@ -8,7 +8,7 @@ use sluice_model::{Exposure, Incident, Mode, Severity};
 
 use crate::{
     app::{IncidentFilter, Sluice, is_open, now, short},
-    kit::{PAD, READ, ROUND, SMALL, TITLE, Tokens, Tone, ago, bytes, code, col, count, empty, heading, icon, mark, quiet, row, rows, tag},
+    kit::{READ, Tokens, Tone, ago, bytes, code, col, count, empty, heading, icon, mark, quiet, row, rows, tag},
     motion::enter,
 };
 
@@ -73,12 +73,12 @@ fn summary(i: &Incident) -> String {
     }
 }
 
-fn section(name: &'static str, body: impl IntoElement) -> Div {
-    col().gap_3().child(heading(name)).child(body)
+fn section(name: &'static str, body: impl IntoElement, t: Tokens) -> Div {
+    col().gap_3().child(heading(name, t)).child(body)
 }
 
 fn lines(items: &[String], t: Tokens) -> Div {
-    rows(items.iter().map(|text| div().px_4().py(px(10.)).child(code(text.clone()))), t)
+    rows(items.iter().map(|text| div().px_4().py(px(10.)).child(code(text.clone(), t))), t)
 }
 
 impl Sluice {
@@ -100,13 +100,13 @@ impl Sluice {
             .min_w_0()
             .h_full()
             .overflow_y_scroll()
-            .p(px(PAD))
+            .p(px(t.pad))
             .child(enter(
                 SharedString::from(i.id.clone()),
                 6.,
                 col()
                     .max_w(px(READ))
-                    .gap_6()
+                    .gap(px(t.gap))
                     .child(
                         col()
                             .gap_2()
@@ -114,12 +114,12 @@ impl Sluice {
                                 row()
                                     .gap_2()
                                     .child(level(i, t))
-                                    .child(quiet(format!("{}  {}", ago(now(), i.started), i.id), t).text_size(px(SMALL))),
+                                    .child(quiet(format!("{}  {}", ago(now(), i.started), i.id), t).text_size(px(t.small))),
                             )
                             .child(
                                 div()
-                                    .text_size(px(TITLE))
-                                    .line_height(px(TITLE * 1.25))
+                                    .text_size(px(t.title))
+                                    .line_height(px(t.title * 1.25))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(i.title.clone()),
                             )
@@ -160,13 +160,13 @@ impl Sluice {
                                         .justify_between()
                                         .gap_4()
                                         .px_4()
-                                        .py_3()
+                                        .py(px(t.row_pad))
                                         .child(
                                             col()
                                                 .min_w_0()
                                                 .gap_1()
-                                                .child(code(f.path.clone()))
-                                                .when(!f.keys.is_empty(), |c| c.child(quiet(f.keys.join(", "), t).text_size(px(SMALL)))),
+                                                .child(code(f.path.clone(), t))
+                                                .when(!f.keys.is_empty(), |c| c.child(quiet(f.keys.join(", "), t).text_size(px(t.small)))),
                                         )
                                         .child(if f.decoy {
                                             tag("Decoy", Tone::Plain, t)
@@ -176,6 +176,7 @@ impl Sluice {
                                 }),
                                 t,
                             ),
+                            t,
                         ))
                     })
                     .when(!i.advice.is_empty(), |c| {
@@ -188,6 +189,7 @@ impl Sluice {
                                     .child(div().pt(px(2.)).child(icon(IconName::ArrowRight, t.accent)))
                                     .child(div().flex_1().min_w_0().child(a.clone()))
                             })),
+                            t,
                         ))
                     })
                     .when(!i.destinations.is_empty(), |c| {
@@ -198,13 +200,16 @@ impl Sluice {
                                 "Where it tried to send"
                             },
                             lines(&i.destinations, t),
+                            t,
                         ))
                     })
                     .when(!i.programs.is_empty(), |c| {
-                        c.child(section("Programs, first to last", lines(&i.programs, t)))
+                        c.child(section("Programs, first to last", lines(&i.programs, t), t))
                     })
-                    .when(!packages.is_empty(), |c| c.child(section("Packages that ran", lines(&packages, t))))
-                    .when(!i.places.is_empty(), |c| c.child(section("Where they ran", lines(&i.places, t)))),
+                    .when(!packages.is_empty(), |c| {
+                        c.child(section("Packages that ran", lines(&packages, t), t))
+                    })
+                    .when(!i.places.is_empty(), |c| c.child(section("Where they ran", lines(&i.places, t), t))),
             ))
     }
 
@@ -245,7 +250,7 @@ impl Sluice {
                     .h_full()
                     .overflow_y_scroll()
                     .p_2()
-                    .pt(px(PAD - 8.))
+                    .pt(px(t.pad - 8.))
                     .gap(px(2.))
                     .border_r_1()
                     .border_color(t.line)
@@ -261,7 +266,7 @@ impl Sluice {
                             .gap_1()
                             .px_3()
                             .py(px(10.))
-                            .rounded(px(ROUND - 2.))
+                            .rounded(px((t.round - 2.).max(0.)))
                             .aria_selected(on)
                             .focus_visible(|s| s.border_1().border_color(t.accent))
                             .when(on, |c| c.bg(t.soft))
@@ -270,7 +275,7 @@ impl Sluice {
                                 row()
                                     .justify_between()
                                     .child(level(i, t))
-                                    .child(quiet(ago(now(), i.updated), t).text_size(px(SMALL))),
+                                    .child(quiet(ago(now(), i.updated), t).text_size(px(t.small))),
                             )
                             .child(
                                 div()
@@ -279,7 +284,7 @@ impl Sluice {
                                     .child(headline(i)),
                             )
                             .when(!context(i).is_empty(), |c| {
-                                c.child(quiet(context(i), t).text_size(px(SMALL)).truncate())
+                                c.child(quiet(context(i), t).text_size(px(t.small)).truncate())
                             })
                             .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)));
                         enter(SharedString::from(format!("row {}", i.id)), -6., div().flex_none().child(line))

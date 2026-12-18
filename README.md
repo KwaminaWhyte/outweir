@@ -56,6 +56,12 @@ On macOS, closing the window hides it, and Sluice stays in the menu bar so alert
 
 The Linux app needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later), on Wayland or X11. The local agent stays locked until you enter an administrator's password, each time the app starts.
 
+Home brings your machines and optional AI chat together. Home, Machines, and Settings have no main sidebar; the sidebar appears inside a machine workspace and contains only its tools. Open machines from Machines to keep them in independent tabs; closing a tab keeps monitoring active. Ctrl+Tab cycles tabs, and Cmd+W (Ctrl+W on Linux) closes the current tab. Unapplied rule drafts stay with their tab.
+
+Settings lets you customize light and dark palettes, section fonts and sizes, spacing, sidebar width, corner radius, and motion. Preferences are saved on this computer, with a reset for appearance.
+
+AI chat uses your provider or a discovered local model (Ollama, LM Studio, or llama.cpp). Configure OpenAI, Anthropic, Google, DeepSeek, Kimi, or a compatible endpoint under Settings → AI assistant. Load available models into the searchable dropdown rather than typing their names. Each provider keeps its own endpoint, model, and private API-key-file path; key values and chat history are not saved in preferences. You review the redacted request before sending, and the assistant cannot change protection. Local models are preferred when found unless you have chosen a provider.
+
 The Machines page shows how to let an account on the server use Sluice without giving it root.
 
 To try it without a server:

@@ -35,6 +35,7 @@ pub enum Page {
     Rules,
     Machines,
     Settings,
+    Home,
 }
 
 impl Page {
@@ -50,6 +51,7 @@ impl Page {
             Self::Rules => "Rules",
             Self::Machines => "Machines",
             Self::Settings => "Settings",
+            Self::Home => "Home",
         }
     }
 }
@@ -89,7 +91,7 @@ pub struct Machine {
     /// When a change that is being tried goes back.
     pub deadline: Option<Instant>,
     pub busy: bool,
-    id: usize,
+    pub id: usize,
     jobs: Sender<Job>,
     /// Open incidents already announced. None until the first answer.
     known: Option<HashSet<String>>,
@@ -212,9 +214,15 @@ pub fn is_open(i: &Incident) -> bool {
 }
 
 pub struct Sluice {
+    pub focus: gpui::FocusHandle,
     pub machines: Vec<Machine>,
     pub current: usize,
     pub page: Page,
+    pub workspaces: Vec<crate::workspaces::Workspace>,
+    pub pending_editor: Option<String>,
+    pub preferences: crate::preferences::Preferences,
+    pub settings: crate::settings::SettingsState,
+    pub chat: crate::chat::Chat,
     pub workspace_page: Page,
     pub settings_return: Page,
     /// The incident being read.
@@ -270,7 +278,7 @@ impl Sluice {
         .detach();
         let host = cx.new(|cx| InputState::new(window, cx).placeholder("ama@web-1.example.com"));
         let editor = cx.new(|cx| TextareaState::new(window, cx));
-        let watch = vec![
+        let mut watch = vec![
             cx.subscribe_in(&host, window, |this, _, event, window, cx| match event {
                 InputEvent::PressEnter { .. } => this.add_typed(window, cx),
                 InputEvent::Change => {
@@ -282,10 +290,22 @@ impl Sluice {
             // Checks the rules as they are typed.
             cx.observe(&editor, |_, _, cx| cx.notify()),
         ];
+        let preferences = cx.try_global::<crate::preferences::Preferences>().cloned().unwrap_or_default();
+        let settings = crate::settings::SettingsState::new(&preferences, window, cx);
+        let chat = crate::chat::Chat::new(window, cx);
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        watch.push(cx.observe(&chat.input, |_, _, cx| cx.notify()));
         let mut this = Self {
+            focus,
             machines: vec![],
             current: 0,
-            page: Page::Machines,
+            page: Page::Home,
+            workspaces: vec![],
+            pending_editor: None,
+            settings,
+            chat,
+            preferences,
             workspace_page: Page::Overview,
             settings_return: Page::Machines,
             picked: None,
@@ -309,9 +329,9 @@ impl Sluice {
             this.connect(t);
         }
         if this.machines.is_empty() {
-            this.page = Page::Machines;
             this.adding_machine = true;
         }
+        this.discover_local_model(cx);
         this
     }
 
@@ -409,7 +429,6 @@ impl Sluice {
     }
 
     /// Opens the first machine with a critical incident, or one that can't be reached.
-    #[cfg(any(test, target_os = "macos"))]
     pub fn go_to_trouble(&mut self, cx: &mut Context<Self>) {
         let open = |m: &Machine| m.data.as_ref().is_some_and(|d| d.incidents.iter().any(is_open));
         if let Some(n) = self.machines.iter().position(open) {
@@ -441,6 +460,18 @@ impl Sluice {
     }
 
     pub fn go(&mut self, page: Page, cx: &mut Context<Self>) {
+        if !page.is_workspace() {
+            self.remember_workspace(cx);
+        }
+        if page.is_workspace()
+            && self.machine().is_some()
+            && !self
+                .workspaces
+                .iter()
+                .any(|tab| self.machine().is_some_and(|m| m.id == tab.machine))
+        {
+            self.choose_machine(self.current, cx);
+        }
         if page == Page::Connections && self.page != page {
             self.connections = if self.machine().is_some_and(|m| m.questions() > 0) {
                 ConnectionView::Waiting
@@ -455,25 +486,6 @@ impl Sluice {
             self.workspace_page = page;
         }
         self.page = page;
-        cx.notify();
-    }
-
-    pub fn choose_machine(&mut self, n: usize, cx: &mut Context<Self>) {
-        if n >= self.machines.len() {
-            return;
-        }
-        if n != self.current {
-            self.current = n;
-            self.picked = None;
-            self.editing = false;
-            self.chosen.clear();
-            self.changing_mode = false;
-            self.connections = if self.machines[n].questions() > 0 {
-                ConnectionView::Waiting
-            } else {
-                ConnectionView::Learned
-            };
-        }
         cx.notify();
     }
 
@@ -505,6 +517,9 @@ impl Sluice {
     }
 
     pub fn open_incident(&mut self, id: String, cx: &mut Context<Self>) {
+        if !self.page.is_workspace() {
+            self.choose_machine(self.current, cx);
+        }
         if let Some(i) = self.data().and_then(|d| d.incidents.iter().find(|i| i.id == id))
             && !self.incident_filter.includes(i)
         {
@@ -670,6 +685,8 @@ impl Sluice {
     /// Only forgets it here. The server stays protected.
     pub fn forget(&mut self, n: usize, cx: &mut Context<Self>) {
         if n < self.machines.len() {
+            let id = self.machines[n].id;
+            self.workspaces.retain(|tab| tab.machine != id);
             self.machines.remove(n);
             if self.current > n || self.current == self.machines.len() {
                 self.current = self.current.saturating_sub(1);

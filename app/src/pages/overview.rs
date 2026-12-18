@@ -12,7 +12,7 @@ use super::{
 };
 use crate::{
     app::{IncidentFilter, Page, Sluice, is_open, now},
-    kit::{PAD, ROUND, ROW, SMALL, TITLE, Tokens, Tone, ago, col, count, heading, icon, page_body, panel, quiet, row, rows},
+    kit::{Tokens, Tone, ago, col, count, heading, icon, page_body, panel, quiet, row, rows},
     link::Snapshot,
     motion::enter,
 };
@@ -89,8 +89,8 @@ impl Sluice {
                             .flex_1()
                             .min_w_0()
                             .gap_1()
-                            .child(heading(format!("Protection · {}", mode_name(d.status.mode))))
-                            .child(quiet(about, t).text_size(px(SMALL))),
+                            .child(heading(format!("Protection · {}", mode_name(d.status.mode)), t))
+                            .child(quiet(about, t).text_size(px(t.small))),
                     )
                     .child(
                         Button::new("change-mode")
@@ -118,15 +118,15 @@ impl Sluice {
                     row()
                         .gap_4()
                         .px_4()
-                        .py_3()
+                        .py(px(t.row_pad))
                         .when(n > 0, |r| r.border_t_1().border_color(t.line))
                         .child(
                             col()
                                 .flex_1()
                                 .min_w_0()
                                 .gap_1()
-                                .child(heading(mode_name(mode)))
-                                .child(quiet(about, t).text_size(px(SMALL))),
+                                .child(heading(mode_name(mode), t))
+                                .child(quiet(about, t).text_size(px(t.small))),
                         )
                         .child(
                             Button::new(("choose-mode", n))
@@ -142,7 +142,7 @@ impl Sluice {
     }
 
     pub fn overview_page(&self, t: Tokens, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(d) = self.data() else { return page_body("overview") };
+        let Some(d) = self.data() else { return page_body("overview", t) };
         let (mark, tone, head, about) = verdict(d);
         let urgent = tone == Tone::Bad && d.status.mode != Mode::Isolate;
         let s = &d.status;
@@ -159,17 +159,17 @@ impl Sluice {
             (s.rules, if s.rules == 1 { "rule" } else { "rules" }, Some(Page::Rules)),
             (d.learned.len(), "destinations without a rule", Some(Page::Connections)),
         ];
-        page_body("overview")
+        page_body("overview", t)
             .child(
                 row()
                     .gap_4()
-                    .pt(px(PAD + 4.))
+                    .pt(px(t.pad + 4.))
                     .child(
                         div()
                             .p_3()
-                            .rounded(px(ROUND))
+                            .rounded(px(t.round))
                             .bg(tone.fill(t))
-                            .child(gpui_component::Icon::new(mark).size(px(TITLE + 6.)).text_color(tone.ink(t))),
+                            .child(gpui_component::Icon::new(mark).size(px(t.title + 6.)).text_color(tone.ink(t))),
                     )
                     .child(
                         col()
@@ -178,8 +178,8 @@ impl Sluice {
                             .gap_1()
                             .child(
                                 div()
-                                    .text_size(px(TITLE))
-                                    .line_height(px(TITLE * 1.3))
+                                    .text_size(px(t.title))
+                                    .line_height(px(t.title * 1.3))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(head),
                             )
@@ -228,12 +228,12 @@ impl Sluice {
                             .when(n > 0, |c| c.border_l_1().border_color(t.line))
                             .child(
                                 div()
-                                    .text_size(px(TITLE))
-                                    .line_height(px(TITLE * 1.2))
+                                    .text_size(px(t.title))
+                                    .line_height(px(t.title * 1.2))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(value.to_string()),
                             )
-                            .child(quiet(label, t).text_size(px(SMALL)))
+                            .child(quiet(label, t).text_size(px(t.small)))
                             .when_some(page, |c, page| {
                                 c.hover(|h| h.bg(t.fill.opacity(0.4)))
                                     .active(|h| h.bg(t.fill))
@@ -249,13 +249,13 @@ impl Sluice {
                         s.alert_error.as_deref().unwrap_or("")
                     )
                 });
-                p.child(col().gap_3().child(heading("Problems")).child(rows(
+                p.child(col().gap_3().child(heading("Problems", t)).child(rows(
                     s.problems.iter().cloned().chain(alerts).map(|text| {
                         row()
                             .items_start()
                             .gap_3()
                             .px_4()
-                            .py_3()
+                            .py(px(t.row_pad))
                             .child(div().pt(px(2.)).child(icon(IconName::TriangleAlert, t.warn)))
                             .child(div().flex_1().min_w_0().child(text))
                     }),
@@ -265,7 +265,7 @@ impl Sluice {
             .child(
                 col()
                     .gap_3()
-                    .child(heading("Latest incidents"))
+                    .child(heading("Latest incidents", t))
                     .when(d.incidents.is_empty(), |c| {
                         c.child(quiet("None. If something tries to send your secrets out, it appears here.", t))
                     })
@@ -275,7 +275,7 @@ impl Sluice {
                                 let id = i.id.clone();
                                 let line = row()
                                     .id(("latest", n))
-                                    .min_h(px(ROW + 16.))
+                                    .min_h(px(t.row + 16.))
                                     .px_4()
                                     .gap_3()
                                     .hover(|h| h.bg(t.fill.opacity(0.4)))
@@ -288,10 +288,10 @@ impl Sluice {
                                             .gap_1()
                                             .child(div().truncate().child(headline(i)))
                                             .when(!context(i).is_empty(), |c| {
-                                                c.child(quiet(context(i), t).text_size(px(SMALL)).truncate())
+                                                c.child(quiet(context(i), t).text_size(px(t.small)).truncate())
                                             }),
                                     )
-                                    .child(quiet(ago(now(), i.updated), t).flex_none().text_size(px(SMALL)))
+                                    .child(quiet(ago(now(), i.updated), t).flex_none().text_size(px(t.small)))
                                     .on_click(cx.listener(move |this, _, _, cx| this.open_incident(id.clone(), cx)));
                                 enter(SharedString::from(i.id.clone()), -6., div().child(line))
                             }),

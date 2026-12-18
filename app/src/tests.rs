@@ -202,6 +202,7 @@ fn every_page_draws() {
         for (story, name) in [(Story::Busy, "busy"), (Story::Empty, "empty"), (Story::Trouble, "trouble")] {
             let mut s = Stage::with(story, dark);
             for page in [
+                Page::Home,
                 Page::Overview,
                 Page::Incidents,
                 Page::Connections,
@@ -469,29 +470,33 @@ fn a_program_name_cannot_put_a_link_in_a_popup() {
 }
 
 #[test]
-fn scope_and_tasks_have_separate_navigation() {
+fn machine_tabs_keep_independent_workspaces_and_closing_keeps_monitoring() {
     let mut s = Stage::new(vec![Target::Ssh("web-1".into()), Target::Ssh("web-2".into())], false);
     s.act(|this, _, cx| {
-        assert_eq!(this.page, Page::Machines);
+        assert_eq!(this.page, Page::Home);
         this.hear(1, News::Data(Box::new(picture(Story::Busy, 30))), cx);
         this.hear(2, News::Data(Box::new(asking(30))), cx);
-    });
-    s.shot("fleet");
-    s.click(200., crate::kit::TOP + 140.);
-    assert_eq!(s.act(|this, _, _| this.page), Page::Overview);
-    s.click(275., 42.);
-    assert_eq!(s.act(|this, _, _| this.page), Page::Machines);
-    s.act(|this, _, cx| {
+        this.choose_machine(0, cx);
         this.go(Page::Rules, cx);
         this.choose_machine(1, cx);
-        assert_eq!(this.page, Page::Rules, "switching scope preserves the task");
-        assert!(!this.editing && this.chosen.is_empty());
-        this.go(Page::Settings, cx);
-        assert_eq!(this.settings_return, Page::Rules);
-        this.go(this.settings_return, cx);
+        assert_eq!(this.page, Page::Overview);
+        this.go(Page::Connections, cx);
+        this.choose_machine(0, cx);
         assert_eq!(this.page, Page::Rules);
+        this.choose_machine(1, cx);
+        assert_eq!(this.page, Page::Connections);
+        assert_eq!(this.workspaces.len(), 2);
+    });
+    s.shot("opened-machine-tabs");
+    s.act(|this, _, cx| {
+        this.close_workspace(2, cx);
+        assert_eq!(this.machines.len(), 2, "tab close does not forget or disconnect a machine");
+        assert_eq!((this.current, this.page), (0, Page::Rules));
         this.open_tag("2/ask/6b23e-0", cx);
         assert_eq!((this.page, this.connections), (Page::Connections, ConnectionView::Waiting));
+        assert_eq!(this.workspaces.len(), 2, "notifications reopen closed tabs");
+        this.go(Page::Settings, cx);
+        assert_eq!(this.settings_return, Page::Connections);
     });
 }
 
@@ -538,6 +543,7 @@ fn small_windows_keep_navigation_and_controls() {
             this.hear(1, News::Data(Box::new(data)), cx);
         });
         for page in [
+            Page::Home,
             Page::Machines,
             Page::Overview,
             Page::Connections,
@@ -558,6 +564,197 @@ fn protection_modes_can_be_changed_from_the_compact_control() {
     assert!(s.act(|this, _, _| this.changing_mode));
     assert!(asked().is_none(), "opening the choices changes no policy");
     s.shot("change-protection");
-    s.click(980., 312.);
+    s.click(980., 334.);
     assert_eq!(asked(), Some(Job::Mode(Mode::Guard)));
+}
+
+#[test]
+fn appearance_changes_drive_tokens_and_reject_bad_drafts() {
+    use crate::{
+        preferences::{Family, Scheme},
+        settings::Section,
+    };
+    let mut s = Stage::with(Story::Empty, false);
+    s.act(|this, window, cx| {
+        this.go(Page::Settings, cx);
+        this.settings.section = Section::Typography;
+        this.settings.fields["body_size"].update(cx, |field, cx| field.set_value("17", window, cx));
+        this.settings.fields["padding"].update(cx, |field, cx| field.set_value("24", window, cx));
+        this.settings.fields["light_accent"].update(cx, |field, cx| field.set_value("#9A3FC0", window, cx));
+        this.settings.draft.appearance.typography.headings = Family::Serif;
+        this.settings.draft.appearance.scheme = Scheme::Light;
+        this.apply_preferences(window, cx);
+        let t = Tokens::get(cx);
+        assert_eq!((t.text, t.pad, t.heading_font), (17., 24., Family::Serif));
+        assert!(this.settings.saved);
+    });
+    s.shot("custom-typography");
+    s.act(|this, window, cx| {
+        this.settings.fields["body_size"].update(cx, |field, cx| field.set_value("999", window, cx));
+        this.apply_preferences(window, cx);
+        assert_eq!(Tokens::get(cx).text, 17., "invalid drafts do not replace the active theme");
+        assert!(this.settings.error.is_some());
+        this.reset_appearance(window, cx);
+        assert_eq!(Tokens::get(cx).text, 14.);
+    });
+}
+
+#[test]
+fn chat_preview_is_explicit_and_redacted() {
+    let mut s = Stage::with(Story::Busy, false);
+    s.act(|this, window, cx| {
+        this.go(Page::Home, cx);
+        this.preferences.assistant.enabled = true;
+        this.preferences.assistant.model = "test-local-model".into();
+        this.chat.include_machine = true;
+        this.chat
+            .input
+            .update(cx, |field, cx| field.set_value("Explain /Users/alice/.ssh/id", window, cx));
+        this.prepare_chat(window, cx);
+        assert!(!this.chat.busy && this.chat.history.is_empty());
+        let data = &this.chat.prepared.as_ref().unwrap().prompt.data;
+        assert!(!data.contains("alice") && data.contains("someone"));
+        assert!(!data.contains("ama@web-1.example.com"));
+    });
+    s.shot("chat-preview");
+}
+
+#[test]
+fn every_settings_section_draws() {
+    use crate::settings::Section;
+    for dark in [false, true] {
+        let mut s = Stage::with(Story::Busy, dark);
+        for section in [
+            Section::Appearance,
+            Section::Typography,
+            Section::Layout,
+            Section::Ai,
+            Section::Notifications,
+        ] {
+            s.act(|this, _, cx| {
+                this.go(Page::Settings, cx);
+                this.settings.section = section;
+            });
+            s.shot(&format!("settings-{section:?}").to_lowercase());
+        }
+        s.act(|this,_,cx| {
+            this.go(Page::Home,cx);
+            this.chat.history=vec![sluice_ai::Message {role:sluice_ai::Role::User,text:"What is Guard mode?".into()},sluice_ai::Message {role:sluice_ai::Role::Assistant,text:"Guard blocks unknown destinations after a program reads a secret. Connections covered by your rules continue to work.".into()}];
+        });
+        s.shot("chat-conversation");
+    }
+}
+
+#[test]
+fn provider_profiles_keep_keys_and_models_separate() {
+    use crate::preferences::AiProvider;
+    let mut s = Stage::with(Story::Empty, false);
+    s.act(|this, window, cx| {
+        this.select_provider(AiProvider::Openai, window, cx);
+        this.settings.fields["ai_model"].update(cx, |field, cx| field.set_value("my-openai-model", window, cx));
+        this.settings.fields["ai_key_file"].update(cx, |field, cx| field.set_value("/private/openai-key", window, cx));
+        this.select_provider(AiProvider::Google, window, cx);
+        assert_eq!(this.settings.value("ai_key_file", cx), "");
+        assert_eq!(this.settings.value("ai_model", cx), "");
+        this.settings.fields["ai_model"].update(cx, |field, cx| field.set_value("my-google-model", window, cx));
+        this.select_provider(AiProvider::Openai, window, cx);
+        assert_eq!(this.settings.value("ai_model", cx), "my-openai-model");
+        assert_eq!(this.settings.value("ai_key_file", cx), "/private/openai-key");
+    });
+}
+
+#[test]
+fn tab_keyboard_navigation_and_rule_drafts_survive_switching() {
+    let mut s = Stage::new(vec![Target::Ssh("web-1".into()), Target::Ssh("web-2".into())], false);
+    s.act(|this, _, cx| {
+        this.hear(1, News::Data(Box::new(picture(Story::Busy, 30))), cx);
+        this.hear(2, News::Data(Box::new(picture(Story::Empty, 30))), cx);
+        this.choose_machine(0, cx);
+    });
+    s.act(|this, window, cx| {
+        this.go(Page::Rules, cx);
+        this.edit_rules(window, cx);
+        this.editor.update(cx, |field, cx| field.set_value("mode = \"learn\"", window, cx));
+        this.choose_machine(1, cx);
+    });
+    s.act(|this, _, cx| this.choose_machine(0, cx));
+    s.act(|this, _, cx| {
+        assert!(this.editing);
+        assert_eq!(this.editor.read(cx).value().as_str(), "mode = \"learn\"");
+        this.cycle_workspace(1, cx);
+        assert_eq!(this.current, 1);
+        this.cycle_workspace(1, cx);
+        assert_eq!(this.page, Page::Home);
+        this.cycle_workspace(-1, cx);
+        assert_eq!(this.current, 1);
+    });
+}
+
+#[test]
+fn navigation_shortcuts_work_from_the_home_composer() {
+    let mut s = Stage::with(Story::Empty, false);
+    s.act(|this, _, cx| this.go(Page::Home, cx));
+    s.shot("shortcut-home");
+    s.cx.update_window(s.window, |_, window, cx| {
+        let key = if cfg!(target_os = "macos") { "cmd-2" } else { "ctrl-2" };
+        window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+    })
+    .unwrap();
+    s.cx.run_until_parked();
+    assert_eq!(s.act(|this, _, _| this.page), Page::Machines);
+    s.act(|this, window, cx| {
+        this.go(Page::Home, cx);
+        this.chat.input.update(cx, |input, cx| input.focus(window, cx));
+    });
+    s.shot("shortcut-composer");
+    s.cx.update_window(s.window, |_, window, cx| {
+        let key = if cfg!(target_os = "macos") { "cmd-2" } else { "ctrl-2" };
+        window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+    })
+    .unwrap();
+    s.cx.run_until_parked();
+    assert_eq!(s.act(|this, _, _| this.page), Page::Machines);
+}
+
+#[test]
+fn model_dropdown_uses_catalog_choices_and_invalidates_a_changed_endpoint() {
+    use crate::settings::Section;
+    let mut s = Stage::with(Story::Empty, false);
+    s.act(|this, window, cx| {
+        this.go(Page::Settings, cx);
+        this.settings.section = Section::Ai;
+        this.settings.draft.assistant.enabled = true;
+        this.set_model_choices(vec!["local-alpha".into(), "local-beta".into()], window, cx);
+        assert!(this.settings.candidate(cx).is_err(), "a model must be selected");
+        this.settings.draft.assistant.enabled = false;
+        this.settings.models.select.update(cx, |state, cx| {
+            state.set_selected_value(&"local-beta".into(), window, cx);
+            state.focus(window, cx);
+        });
+    });
+    s.click(400., 628.);
+    s.shot("settings-model-dropdown-open");
+    s.cx.update_window(s.window, |_, window, cx| {
+        window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
+    })
+    .unwrap();
+    s.cx.run_until_parked();
+    s.act(|this, window, cx| {
+        this.settings.draft.assistant.enabled = true;
+        assert_eq!(this.settings.value("ai_model", cx), "local-beta");
+        assert!(this.settings.candidate(cx).is_ok());
+        this.settings.models.select.update(cx, |state, cx| {
+            state.set_selected_value(&"local-beta".into(), window, cx);
+        });
+    });
+    s.shot("settings-model-dropdown");
+    s.act(|this, window, cx| {
+        this.settings.fields["ai_url"].update(cx, |field, cx| field.set_value("http://127.0.0.1:1234/v1", window, cx));
+        assert!(
+            this.settings.candidate(cx).is_err(),
+            "load the catalog again after changing endpoint"
+        );
+        this.set_model_choices(vec!["other-model".into()], window, cx);
+        assert_eq!(this.settings.value("ai_model", cx), "", "unavailable models are cleared");
+    });
 }

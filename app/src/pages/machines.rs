@@ -10,8 +10,8 @@ use sluice_model::Mode;
 
 use super::mode_name;
 use crate::{
-    app::{Page, Sluice, is_open},
-    kit::{READ, ROUND, SMALL, Tokens, Tone, code, col, count, heading, icon, page_body, page_head, quiet, row, rows, tag},
+    app::{Sluice, is_open},
+    kit::{READ, Tokens, Tone, code, col, count, heading, icon, page_body, page_head, quiet, row, rows, tag},
 };
 
 /// Lets one account use Sluice as root, and nothing else.
@@ -47,22 +47,22 @@ impl Sluice {
                     .tab_index(0)
                     .gap_3()
                     .px_4()
-                    .py_3()
+                    .py(px(t.row_pad))
                     .hover(|h| h.bg(t.fill.opacity(0.4)))
                     .active(|h| h.bg(t.fill))
-                    .child(div().p_3().rounded(px(ROUND)).bg(t.soft).child(icon(IconName::Server, t.accent)))
+                    .child(div().p_3().rounded(px(t.round)).bg(t.soft).child(icon(IconName::Server, t.accent)))
                     .child(
                         col()
                             .flex_1()
                             .min_w_0()
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(m.name.clone()))
-                            .child(quiet(under, t).text_size(px(SMALL)).truncate())
+                            .child(quiet(under, t).text_size(px(t.small)).truncate())
                             .when_some(m.data.as_ref(), |c, d| {
                                 let open = d.incidents.iter().filter(|i| is_open(i)).count();
                                 let waiting = d.status.questions.len();
                                 c.child(
                                     quiet(format!("{} · {} waiting", count(open, "critical incident"), waiting), t)
-                                        .text_size(px(SMALL))
+                                        .text_size(px(t.small))
                                         .when(open > 0, |d| d.text_color(t.bad)),
                                 )
                             }),
@@ -83,7 +83,6 @@ impl Sluice {
                     .child(icon(IconName::ChevronRight, t.mute))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.choose_machine(n, cx);
-                        this.go(this.workspace_page, cx);
                     }))
             }),
             t,
@@ -114,16 +113,14 @@ impl Sluice {
                 cx.notify();
             }));
         col().flex_1().min_h_0().child(page_head("Machines", "Computers you protect with Sluice.", t, row().gap_2()
-            .child(Button::new("machine-settings").ghost().icon(IconName::Settings).tooltip("Settings").accessibility_label("Settings")
-                .on_click(cx.listener(|this, _, _, cx| this.go(Page::Settings, cx))))
             .when(!self.machines.is_empty(), |d| d.child(add)))).child(
-            page_body("machines")
+            page_body("machines", t)
                 .when(!self.machines.is_empty(), |p| p.child(self.machine_list(t, cx).flex_none().max_w(px(READ))))
                 .when(adding, |p| p.child(
                     col()
                         .max_w(px(READ))
                         .gap_3()
-                        .child(heading("Add a server"))
+                        .child(heading("Add a server", t))
                         .child(
                             row()
                                 .gap_2()
@@ -152,7 +149,7 @@ impl Sluice {
                     col()
                         .max_w(px(READ))
                         .gap_3()
-                        .child(heading("Before you connect"))
+                        .child(heading("Before you connect", t))
                         .child(step("1", "Install Sluice on the server and start it."))
                         .child(step("2", "Check that you can reach it with ssh in a terminal, without typing a password. Sluice uses your own keys and never stores them."))
                         .child(step("3", "On the server, let your account talk to Sluice. Anyone with this account can then change its rules:"))
@@ -161,11 +158,11 @@ impl Sluice {
                                 .items_start()
                                 .gap_3()
                                 .p_3()
-                                .rounded(px(ROUND))
+                                .rounded(px(t.round))
                                 .border_1()
                                 .border_color(t.line)
                                 .bg(t.panel)
-                                .child(code(SUDO).flex_1().min_w_0())
+                                .child(code(SUDO, t).flex_1().min_w_0())
                                 .child(Button::new("copy-sudo").small().icon(IconName::Copy).tooltip("Copy").accessibility_label("Copy command").on_click(
                                     |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(SUDO.into())),
                                 )),

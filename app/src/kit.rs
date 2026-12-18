@@ -3,23 +3,31 @@ use gpui::{App, Div, FontWeight, Hsla, SharedString, Stateful, Window, WindowApp
 use gpui_component::{Icon, Sizable, Theme, ThemeMode};
 use gpui_kit_assets::IconName;
 
-pub const PAD: f32 = 32.;
-pub const ROW: f32 = 40.;
-pub const SIDE: f32 = 200.;
-/// Text never runs wider than this.
+/// Reading width and native titlebar clearance.
 pub const READ: f32 = 720.;
-pub const SMALL: f32 = 12.;
-pub const TEXT: f32 = 14.;
-pub const LEAD: f32 = 15.;
-pub const TITLE: f32 = 24.;
-pub const ROUND: f32 = 10.;
-/// Space for macOS window buttons; Linux draws its own frame where needed.
 pub const TOP: f32 = if cfg!(target_os = "macos") { 48. } else { 12. };
-pub const SANS: &str = "Manrope";
-pub const MONO: &str = if cfg!(target_os = "macos") { "Menlo" } else { "DejaVu Sans Mono" };
 
 #[derive(Clone, Copy)]
 pub struct Tokens {
+    pub pad: f32,
+    pub gap: f32,
+    pub row: f32,
+    pub row_pad: f32,
+    pub sidebar: f32,
+    pub round: f32,
+    pub tab_height: f32,
+    pub text: f32,
+    pub small: f32,
+    pub lead: f32,
+    pub title: f32,
+    pub nav_size: f32,
+    pub code_size: f32,
+    pub hero: f32,
+    pub body_font: crate::preferences::Family,
+    pub heading_font: crate::preferences::Family,
+    pub nav_font: crate::preferences::Family,
+    pub code_font: crate::preferences::Family,
+    pub dark: bool,
     pub canvas: Hsla,
     pub panel: Hsla,
     /// The sidebar. See-through where the window lets the desktop shine through.
@@ -40,54 +48,59 @@ pub struct Tokens {
     pub bad_soft: Hsla,
     /// A button that does something drastic. White text is readable on it.
     pub drastic: Hsla,
+    pub on_drastic: Hsla,
 }
 
 impl gpui::Global for Tokens {}
 
 impl Tokens {
-    fn of(dark: bool) -> Self {
-        let c = |v: u32| Hsla::from(rgb(v));
-        // Neutral greys, as the system uses. Colour is kept for what it means.
-        if dark {
-            Self {
-                canvas: c(0x1e1e20),
-                panel: c(0x2a2a2d),
-                side: c(0x252527),
-                ink: c(0xf5f5f7),
-                mute: c(0xa8a8ae),
-                line: white().opacity(0.1),
-                fill: white().opacity(0.08),
-                accent: c(0x8da6ff),
-                on_accent: c(0x101a3d),
-                soft: c(0x8da6ff).opacity(0.16),
-                good: c(0x7fcf97),
-                good_soft: c(0x7fcf97).opacity(0.14),
-                warn: c(0xf0b45c),
-                warn_soft: c(0xf0b45c).opacity(0.15),
-                bad: c(0xff8f84),
-                bad_soft: c(0xff8f84).opacity(0.15),
-                drastic: c(0xc9342a),
-            }
-        } else {
-            Self {
-                canvas: c(0xf7f7f8),
-                panel: c(0xffffff),
-                side: c(0xececee),
-                ink: c(0x1d1d1f),
-                mute: c(0x636368),
-                line: black().opacity(0.09),
-                fill: black().opacity(0.055),
-                accent: c(0x365eea),
-                on_accent: c(0xffffff),
-                soft: c(0x365eea).opacity(0.1),
-                good: c(0x256b3c),
-                good_soft: c(0x256b3c).opacity(0.09),
-                warn: c(0x8a5100),
-                warn_soft: c(0xe08a00).opacity(0.14),
-                bad: c(0xb3261e),
-                bad_soft: c(0xd93025).opacity(0.1),
-                drastic: c(0xb3261e),
-            }
+    pub fn of(dark: bool, p: &crate::preferences::Preferences) -> Self {
+        let palette = if dark { &p.appearance.dark } else { &p.appearance.light };
+        let c = |s: &str| Hsla::from(rgb(crate::preferences::hex(s).unwrap_or(0x365eea)));
+        let accent = c(&palette.accent);
+        let good = c(&palette.success);
+        let warn = c(&palette.warning);
+        let bad = c(&palette.danger);
+        let typography = &p.appearance.typography;
+        let layout = &p.appearance.layout;
+        Self {
+            pad: layout.padding,
+            gap: layout.section_gap,
+            row: layout.row_height,
+            row_pad: layout.row_padding,
+            sidebar: layout.sidebar_width,
+            round: layout.radius,
+            tab_height: layout.tab_height,
+            text: typography.body_size,
+            small: typography.small_size,
+            lead: typography.heading_size,
+            title: typography.title_size,
+            nav_size: typography.navigation_size,
+            code_size: typography.code_size,
+            hero: typography.hero_size,
+            body_font: typography.body,
+            heading_font: typography.headings,
+            nav_font: typography.navigation,
+            code_font: typography.code,
+            dark,
+            canvas: c(&palette.canvas),
+            panel: c(&palette.panel),
+            side: c(&palette.sidebar),
+            ink: c(&palette.text),
+            mute: c(&palette.muted),
+            line: c(&palette.border),
+            fill: if dark { white().opacity(0.055) } else { black().opacity(0.035) },
+            accent,
+            on_accent: contrast(&palette.accent),
+            soft: accent.opacity(if dark { 0.16 } else { 0.09 }),
+            good,
+            good_soft: good.opacity(0.12),
+            warn,
+            warn_soft: warn.opacity(0.13),
+            bad,
+            bad_soft: bad.opacity(0.12),
+            drastic: bad,
+            on_drastic: contrast(&palette.danger),
         }
     }
 
@@ -97,11 +110,16 @@ impl Tokens {
 
     /// Also restyles the ready-made controls, so they match the rest.
     pub fn apply(appearance: WindowAppearance, window: Option<&mut Window>, cx: &mut App) {
-        let dark = matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark);
-        let mut t = Self::of(dark);
+        let p = cx.try_global::<crate::preferences::Preferences>().cloned().unwrap_or_default();
+        let dark = match p.appearance.scheme {
+            crate::preferences::Scheme::Light => false,
+            crate::preferences::Scheme::Dark => true,
+            crate::preferences::Scheme::System => matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark),
+        };
+        let mut t = Self::of(dark, &p);
         let wishes = crate::system::wishes();
         if !cfg!(test) {
-            cx.set_reduce_motion(wishes.still);
+            cx.set_reduce_motion(wishes.still || !p.appearance.motion);
         }
         if !wishes.opaque && !cfg!(test) {
             t.side = t.side.opacity(0.72);
@@ -109,25 +127,37 @@ impl Tokens {
         cx.set_global(t);
         Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, window, cx);
         Theme::update(cx, |theme| {
-            theme.font_family = SANS.into();
-            theme.font_size = px(TEXT);
-            theme.mono_font_size = px(SMALL);
-            theme.radius = px(ROUND - 3.);
+            theme.font_family = t.body_font.name().into();
+            theme.mono_font_family = t.code_font.name().into();
+            theme.font_size = px(t.text);
+            theme.mono_font_size = px(t.small);
+            theme.radius = px((t.round - 3.).max(0.));
             theme.shadow = false;
             // Only drawn where the app draws its own window frame.
-            theme.window_radius = px(ROUND);
+            theme.window_radius = px(t.round);
             let c = &mut theme.colors;
             (c.background, c.foreground, c.border, c.input) = (t.panel, t.ink, t.line, t.line);
             (c.muted, c.muted_foreground, c.ring, c.caret) = (t.fill, t.mute, t.accent, t.accent);
             (c.primary, c.primary_hover, c.primary_active) = (t.accent, t.accent.opacity(0.9), t.accent.opacity(0.8));
             (c.button_primary, c.button_primary_hover, c.button_primary_active) = (t.accent, t.accent.opacity(0.9), t.accent.opacity(0.8));
             (c.primary_foreground, c.button_primary_foreground) = (t.on_accent, t.on_accent);
-            (c.danger, c.button_danger, c.danger_foreground, c.button_danger_foreground) = (t.drastic, t.drastic, white(), white());
+            (c.danger, c.button_danger, c.danger_foreground, c.button_danger_foreground) =
+                (t.drastic, t.drastic, t.on_drastic, t.on_drastic);
             (c.button_danger_hover, c.button_danger_active) = (t.drastic.opacity(0.9), t.drastic.opacity(0.8));
             (c.button, c.button_foreground, c.button_hover, c.button_active) = (t.fill, t.ink, t.line, t.line);
             (c.popover, c.popover_foreground) = (t.panel, t.ink);
         });
     }
+}
+
+fn contrast(hex: &str) -> Hsla {
+    let value = crate::preferences::hex(hex).unwrap_or(0x365eea);
+    let linear = |n: u32| {
+        let v = f64::from(n) / 255.;
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    let luminance = 0.2126 * linear((value >> 16) & 255) + 0.7152 * linear((value >> 8) & 255) + 0.0722 * linear(value & 255);
+    if luminance > 0.179 { black() } else { white() }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -175,29 +205,38 @@ pub fn tag(label: impl Into<SharedString>, tone: Tone, t: Tokens) -> Div {
         .rounded_full()
         .bg(tone.fill(t))
         .text_color(tone.ink(t))
-        .text_size(px(SMALL))
+        .text_size(px(t.small))
         .font_weight(FontWeight::MEDIUM)
         .child(label.into())
 }
 
-pub fn title(text: impl Into<SharedString>) -> Div {
+pub fn title(text: impl Into<SharedString>, t: Tokens) -> Div {
     div()
-        .text_size(px(TITLE))
+        .font_family(t.heading_font.name())
+        .text_size(px(t.title))
         .font_weight(FontWeight::SEMIBOLD)
-        .line_height(px(TITLE * 1.3))
+        .line_height(px(t.title * 1.3))
         .child(text.into())
 }
 
-pub fn heading(text: impl Into<SharedString>) -> Div {
-    div().text_size(px(LEAD)).font_weight(FontWeight::SEMIBOLD).child(text.into())
+pub fn heading(text: impl Into<SharedString>, t: Tokens) -> Div {
+    div()
+        .font_family(t.heading_font.name())
+        .text_size(px(t.lead))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text.into())
 }
 
 pub fn quiet(text: impl Into<SharedString>, t: Tokens) -> Div {
     div().text_color(t.mute).child(text.into())
 }
 
-pub fn code(text: impl Into<SharedString>) -> Div {
-    div().font_family(MONO).text_size(px(SMALL)).child(text.into())
+pub fn code(text: impl Into<SharedString>, t: Tokens) -> Div {
+    div()
+        .font_family(t.code_font.name())
+        .text_size(px(t.code_size))
+        .line_height(px(t.code_size * 1.45))
+        .child(text.into())
 }
 
 pub fn icon(name: IconName, color: Hsla) -> Icon {
@@ -212,7 +251,7 @@ pub fn mark(label: impl Into<SharedString>, tone: Tone, t: Tokens) -> Div {
         .child(div().size(px(7.)).rounded_full().bg(tone.ink(t)))
         .child(
             div()
-                .text_size(px(SMALL))
+                .text_size(px(t.small))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(tone.ink(t))
                 .child(label.into()),
@@ -236,7 +275,7 @@ pub fn panel(t: Tokens) -> Div {
         .bg(t.panel)
         .border_1()
         .border_color(t.line)
-        .rounded(px(ROUND))
+        .rounded(px(t.round))
         .overflow_hidden()
 }
 
@@ -247,16 +286,23 @@ pub fn page_head(name: &'static str, about: impl Into<SharedString>, t: Tokens, 
         .items_end()
         .justify_between()
         .gap_4()
-        .px(px(PAD))
-        .pt(px(PAD))
+        .px(px(t.pad))
+        .pt(px(t.pad))
         .pb_5()
-        .child(col().gap_1().min_w_0().child(title(name)).child(quiet(about, t)))
+        .child(col().gap_1().min_w_0().child(title(name, t)).child(quiet(about, t)))
         .child(row().flex_none().gap_2().child(actions))
 }
 
 /// A scrolling page body.
-pub fn page_body(id: &'static str) -> Stateful<Div> {
-    col().id(id).flex_1().min_h_0().overflow_y_scroll().px(px(PAD)).pb(px(PAD)).gap_6()
+pub fn page_body(id: &'static str, t: Tokens) -> Stateful<Div> {
+    col()
+        .id(id)
+        .flex_1()
+        .min_h_0()
+        .overflow_y_scroll()
+        .px(px(t.pad))
+        .pb(px(t.pad))
+        .gap(px(t.gap))
 }
 
 /// Shown when there is nothing to list: what it means, and what to do.
@@ -266,8 +312,8 @@ pub fn empty(name: IconName, head: impl Into<SharedString>, text: impl Into<Shar
         .items_center()
         .justify_center()
         .gap_3()
-        .px(px(PAD))
-        .pb(px(PAD * 2.))
+        .px(px(t.pad))
+        .pb(px(t.pad * 2.))
         .child(
             div()
                 .p_4()
@@ -275,7 +321,7 @@ pub fn empty(name: IconName, head: impl Into<SharedString>, text: impl Into<Shar
                 .bg(t.fill)
                 .child(Icon::new(name).large().text_color(t.mute)),
         )
-        .child(heading(head))
+        .child(heading(head, t))
         .child(quiet(text, t).max_w(px(420.)).text_center())
 }
 
@@ -284,11 +330,11 @@ pub fn banner(name: IconName, tone: Tone, text: impl Into<SharedString>, t: Toke
     row()
         .flex_none()
         .gap_3()
-        .mx(px(PAD))
+        .mx(px(t.pad))
         .mt_3()
         .px_4()
         .py_2()
-        .rounded(px(ROUND))
+        .rounded(px(t.round))
         .bg(tone.fill(t))
         .child(icon(name, if tone == Tone::Plain { t.accent } else { tone.ink(t) }))
         .child(div().flex_1().min_w_0().child(text.into()))

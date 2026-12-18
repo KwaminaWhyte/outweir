@@ -1,16 +1,21 @@
 //! The Sluice desktop app. Shows and changes agents; decides nothing about traffic itself.
 mod app;
 mod assets;
+mod chat;
 mod kit;
 mod link;
 mod machines;
+mod model_picker;
 mod motion;
 mod pages;
+mod preferences;
+mod settings;
 mod system;
 #[cfg(test)]
 mod tests;
 #[cfg(target_os = "macos")]
 mod tray;
+mod workspaces;
 
 use app::Sluice;
 use gpui::{
@@ -22,7 +27,19 @@ use kit::Tokens;
 
 const ID: &str = "com.addens.sluice";
 
-actions!(sluice, [Quit, Hide]);
+actions!(
+    sluice,
+    [
+        Quit,
+        Hide,
+        CloseWorkspace,
+        CycleNext,
+        CyclePrevious,
+        ShowHome,
+        ShowMachines,
+        ShowSettings
+    ]
+);
 
 fn shortcuts(cx: &mut App) {
     cx.on_action(|_: &Quit, cx| cx.quit());
@@ -31,21 +48,51 @@ fn shortcuts(cx: &mut App) {
         cx.bind_keys([
             KeyBinding::new("cmd-q", Quit, None),
             KeyBinding::new("cmd-h", Hide, None),
-            KeyBinding::new("cmd-w", Hide, None),
+            KeyBinding::new("cmd-w", CloseWorkspace, None),
+            KeyBinding::new("cmd-1", ShowHome, None),
+            KeyBinding::new("cmd-2", ShowMachines, None),
+            KeyBinding::new("cmd-,", ShowSettings, None),
         ]);
     } else {
-        cx.bind_keys([KeyBinding::new("ctrl-q", Quit, None)]);
+        cx.bind_keys([
+            KeyBinding::new("ctrl-q", Quit, None),
+            KeyBinding::new("ctrl-w", CloseWorkspace, None),
+            KeyBinding::new("ctrl-1", ShowHome, None),
+            KeyBinding::new("ctrl-2", ShowMachines, None),
+            KeyBinding::new("ctrl-,", ShowSettings, None),
+        ]);
     }
+    cx.bind_keys([
+        KeyBinding::new("ctrl-tab", CycleNext, None),
+        KeyBinding::new("ctrl-shift-tab", CyclePrevious, None),
+    ]);
     cx.set_menus([Menu::new("Sluice").items([MenuItem::action("Hide Sluice", Hide), MenuItem::action("Quit Sluice", Quit)])]);
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--ai-chat-worker") {
+        if chat::worker().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--ai-models-worker") {
+        if model_picker::worker().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     let screen = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
     if cfg!(target_os = "linux") && !screen("WAYLAND_DISPLAY") && !screen("DISPLAY") {
         eprintln!("Sluice needs a desktop to show its window. On a server, use `sluice` instead.");
         std::process::exit(1);
     }
     gpui_platform::application().with_assets(assets::Assets).run(|cx: &mut App| {
+        let preferences = preferences::Preferences::load().unwrap_or_else(|error| {
+            eprintln!("Could not load preferences: {error}");
+            preferences::Preferences::default()
+        });
+        cx.set_global(preferences);
         assets::fonts(cx);
         gpui_component::init(cx);
         cx.set_app_identity(ID, "Sluice");

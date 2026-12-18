@@ -9,7 +9,7 @@ use sluice_policy::{Config, Proto, Rule};
 
 use crate::{
     app::Sluice,
-    kit::{MONO, PAD, ROW, SMALL, Tokens, code, col, count, empty, icon, page_body, page_head, panel, quiet, row},
+    kit::{Tokens, code, col, count, empty, icon, page_body, page_head, panel, quiet, row},
 };
 
 fn who(r: &Rule) -> String {
@@ -71,14 +71,14 @@ impl Sluice {
             col()
                 .flex_1()
                 .min_h_0()
-                .px(px(PAD))
-                .pb(px(PAD))
+                .px(px(t.pad))
+                .pb(px(t.pad))
                 .gap_3()
                 .child(
                     div()
                         .flex_1()
                         .min_h_0()
-                        .font_family(MONO)
+                        .font_family(t.code_font.name())
                         .child(Textarea::new(&self.editor).h_full()),
                 )
                 .child(match error {
@@ -86,7 +86,7 @@ impl Sluice {
                         .items_start()
                         .gap_2()
                         .child(div().pt(px(2.)).child(icon(IconName::CircleAlert, t.bad)))
-                        .child(code(e).flex_1().min_w_0().text_color(t.bad)),
+                        .child(code(e, t).flex_1().min_w_0().text_color(t.bad)),
                     None => row()
                         .gap_2()
                         .child(icon(IconName::Check, t.good))
@@ -116,10 +116,10 @@ impl Sluice {
             )
             .child(edit);
         }
-        let head = |s: &'static str| quiet(s, t).text_size(px(SMALL));
+        let head = |s: &'static str| quiet(s, t).text_size(px(t.small));
         let about = format!("{}. Everything else depends on the mode.", count(rules.len(), "approved route"));
         col().flex_1().min_h_0().child(page_head("Rules", about, t, edit)).child(
-            page_body("rules").child(
+            page_body("rules", t).child(
                 panel(t)
                     .flex_none()
                     .child(
@@ -131,10 +131,10 @@ impl Sluice {
                     .children(rules.iter().enumerate().map(|(n, r)| {
                         columns(
                             div().truncate().font_weight(FontWeight::MEDIUM).child(r.name.clone()),
-                            code(who(r)).truncate(),
-                            code(to(r)).truncate(),
+                            code(who(r), t).truncate(),
+                            code(to(r), t).truncate(),
                         )
-                        .h(px(ROW))
+                        .h(px(t.row))
                         .when(n + 1 < rules.len(), |d| d.border_b_1().border_color(t.line))
                     })),
             ),

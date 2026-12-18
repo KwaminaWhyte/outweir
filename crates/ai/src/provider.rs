@@ -79,12 +79,25 @@ fn answer(provider: Provider, reply: &Value) -> Result<String> {
 }
 
 pub fn send(ai: &Ai, key: Option<&str>, p: &Prompt) -> Result<String> {
-    let call = match ai.provider {
+    send_inner(ai, key, p, false, Duration::from_secs(300))
+}
+
+/// Chat adapters can use JSON object mode on services without strict schema support.
+pub fn send_chat(ai: &Ai, key: Option<&str>, p: &Prompt, json_mode: bool) -> Result<String> {
+    send_inner(ai, key, p, json_mode, Duration::from_secs(90))
+}
+
+fn send_inner(ai: &Ai, key: Option<&str>, p: &Prompt, json_mode: bool, timeout: Duration) -> Result<String> {
+    let mut call = match ai.provider {
         Provider::Anthropic => anthropic(ai, key.context("`ai.key_file` is missing")?, p),
         Provider::OpenaiCompatible => compatible(ai, key, p)?,
     };
+    if json_mode && ai.provider == Provider::OpenaiCompatible {
+        call.body["response_format"] = json!({"type":"json_object"});
+        call.body["messages"][0]["content"] = json!(format!("{}\nReturn JSON matching this schema: {}", p.system, p.schema));
+    }
     let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(300)))
+        .timeout_global(Some(timeout))
         .max_redirects(0)
         .http_status_as_error(false)
         .build()
@@ -103,6 +116,41 @@ pub fn send(ai: &Ai, key: Option<&str>, p: &Prompt) -> Result<String> {
         bail!("the AI provider answered {status}: {why}");
     }
     answer(ai.provider, &value)
+}
+
+/// A loopback-only, bounded probe; it never sends user data or starts a model.
+pub struct LocalModels {
+    pub url: String,
+    pub models: Vec<String>,
+}
+pub fn local_models() -> Result<LocalModels> {
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_millis(750)))
+        .max_redirects(0)
+        .build()
+        .new_agent();
+    for (endpoint, url, array, field) in [
+        ("http://127.0.0.1:11434/api/tags", "http://127.0.0.1:11434/v1", "models", "name"),
+        ("http://127.0.0.1:1234/v1/models", "http://127.0.0.1:1234/v1", "data", "id"),
+        ("http://127.0.0.1:8080/v1/models", "http://127.0.0.1:8080/v1", "data", "id"),
+    ] {
+        let reply = (|| -> Result<Value> { Ok(agent.get(endpoint).call()?.body_mut().with_config().limit(1 << 20).read_json()?) })();
+        if let Ok(reply) = reply {
+            let models: Vec<String> = reply[array]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|m| m[field].as_str())
+                .filter(|name| !name.is_empty() && name.len() < 200)
+                .take(50)
+                .map(str::to_string)
+                .collect();
+            if !models.is_empty() {
+                return Ok(LocalModels { url: url.into(), models });
+            }
+        }
+    }
+    bail!("No local model was found")
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ use sluice_policy::suggest;
 
 use crate::{
     app::{ConnectionView, Sluice, row_of, short},
-    kit::{ROW, SMALL, Tokens, Tone, code, col, count, empty, heading, page_body, page_head, panel, quiet, row, rows, tag},
+    kit::{Tokens, Tone, code, col, count, empty, heading, page_body, page_head, panel, quiet, row, rows, tag},
     link::{Job, Snapshot},
     motion::enter,
 };
@@ -54,7 +54,7 @@ impl Sluice {
                 t,
                 div(),
             ))
-            .child(div().px(px(crate::kit::PAD)).pb_4().child(tabs))
+            .child(div().px(px(t.pad)).pb_4().child(tabs))
             .child(match self.connections {
                 ConnectionView::Learned => self.learned_connections(t, cx),
                 ConnectionView::Waiting if d.status.questions.is_empty() => empty(
@@ -66,7 +66,7 @@ impl Sluice {
                 ConnectionView::Waiting => col()
                     .flex_1()
                     .min_h_0()
-                    .child(page_body("waiting-connections").child(self.questions(d, t, cx))),
+                    .child(page_body("waiting-connections", t).child(self.questions(d, t, cx))),
             })
     }
 
@@ -96,7 +96,7 @@ impl Sluice {
             let line = row()
                 .gap_3()
                 .px_4()
-                .py_3()
+                .py(px(t.row_pad))
                 .child(
                     col()
                         .flex_1()
@@ -112,11 +112,11 @@ impl Sluice {
                                         .child(short(&q.program).to_string()),
                                 )
                                 .child(quiet("to", t).flex_none())
-                                .child(code(q.dest.clone()).min_w_0().truncate()),
+                                .child(code(q.dest.clone(), t).min_w_0().truncate()),
                         )
-                        .child(quiet(format!("{who}. {}", count(q.count as usize, "attempt")), t).text_size(px(SMALL)))
+                        .child(quiet(format!("{who}. {}", count(q.count as usize, "attempt")), t).text_size(px(t.small)))
                         .when_some(why.clone(), |c, why| {
-                            c.child(div().text_size(px(SMALL)).text_color(t.warn).child(why))
+                            c.child(div().text_size(px(t.small)).text_color(t.warn).child(why))
                         }),
                 )
                 .when_some(d.theft(&q.dest).map(str::to_string), |r, id| {
@@ -133,7 +133,7 @@ impl Sluice {
         });
         col()
             .gap_3()
-            .child(heading("Waiting for your answer"))
+            .child(heading("Waiting for your answer", t))
             .child(rows(lines.collect::<Vec<_>>(), t))
     }
 
@@ -163,20 +163,13 @@ impl Sluice {
             "{} without a rule. Tick the ones you expect.",
             count(d.learned.len(), "destination")
         );
-        let head = |s: &'static str| quiet(s, t).text_size(px(SMALL));
+        let head = |s: &'static str| quiet(s, t).text_size(px(t.small));
         col()
             .flex_1()
             .min_h_0()
+            .child(row().px(px(t.pad)).pb_4().gap_3().child(quiet(about, t).flex_1()).child(allow))
             .child(
-                row()
-                    .px(px(crate::kit::PAD))
-                    .pb_4()
-                    .gap_3()
-                    .child(quiet(about, t).flex_1())
-                    .child(allow),
-            )
-            .child(
-                page_body("learned-connections").child(
+                page_body("learned-connections", t).child(
                     panel(t)
                         .flex_none()
                         .child(
@@ -217,11 +210,11 @@ impl Sluice {
                                 tick,
                                 col()
                                     .gap_1()
-                                    .child(code(l.program.clone()).truncate())
+                                    .child(code(l.program.clone(), t).truncate())
                                     .when(!l.place.is_empty(), |c| {
-                                        c.child(quiet(format!("in {}", l.place), t).text_size(px(SMALL)))
+                                        c.child(quiet(format!("in {}", l.place), t).text_size(px(t.small)))
                                     })
-                                    .when_some(off, |c, why| c.child(quiet(why, t).text_size(px(SMALL))))
+                                    .when_some(off, |c, why| c.child(quiet(why, t).text_size(px(t.small))))
                                     .when_some(linked, |c, id| {
                                         c.child(
                                             Button::new(("learned-incident", n))
@@ -233,12 +226,12 @@ impl Sluice {
                                     }),
                                 row()
                                     .gap_2()
-                                    .child(code(l.dest.clone()).min_w_0().truncate())
+                                    .child(code(l.dest.clone(), t).min_w_0().truncate())
                                     .when(l.refused, |r| r.child(tag("You said no", Tone::Plain, t)))
                                     .when(unsafe_place || l.incident.is_some(), |r| r.child(tag("Check first", Tone::Warn, t))),
                                 quiet(l.count.to_string(), t),
                             )
-                            .min_h(px(ROW))
+                            .min_h(px(t.row))
                             .py_2()
                             .when(n > 0, |r| r.border_t_1().border_color(t.line))
                             .hover(|h| h.bg(t.fill.opacity(0.4)))

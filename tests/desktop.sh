@@ -50,8 +50,10 @@ window() { DISPLAY=:7 xdotool search --name '^Sluice$' | tail -1; }
 for _ in $(seq 30); do [ -n "$(window)" ] && break; sleep 1; done
 [ -n "$(window)" ] || { echo "the app showed no window"; cat /tmp/app.log; exit 1; }
 sleep 4
-# Machines is the top-level screen. Enter this computer's workspace first.
-DISPLAY=:7 xdotool mousemove --window "$(window)" 200 148 click 1
+# Open Machines from Home, then enter this computer's workspace.
+DISPLAY=:7 xdotool key --window "$(window)" ctrl+2
+sleep 1
+DISPLAY=:7 xdotool mousemove --window "$(window)" 360 190 click 1
 sleep 2
 unlock() { DISPLAY=:7 xdotool mousemove --window "$(window)" 648 "$1" click 1; sleep 4; }
 shot() { DISPLAY=:7 import -window "$(window)" "/tmp/$1.png"; echo "$1: $(identify -format %k "/tmp/$1.png") colours"; }
@@ -77,7 +79,7 @@ opened
 sluice status | grep -i '^mode.*learn'
 DISPLAY=:7 xdotool mousemove --window "$(window)" 880 189 click 1
 sleep 1
-DISPLAY=:7 xdotool mousemove --window "$(window)" 980 312 click 1
+DISPLAY=:7 xdotool mousemove --window "$(window)" 980 334 click 1
 sleep 4
 shot guard
 sluice status | grep -i '^mode.*guard'
