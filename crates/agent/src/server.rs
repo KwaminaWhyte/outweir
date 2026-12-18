@@ -56,8 +56,11 @@ pub fn ready() {
 
 pub fn start(path: &Path, calls: Sender<Call>) -> Result<()> {
     let dir = path.parent().context("socket folder")?;
-    fs::create_dir_all(dir)?;
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    // Only a folder made here is closed to others. One that was already there, such as /tmp, belongs to someone else.
+    if !dir.exists() {
+        fs::create_dir_all(dir)?;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
     let _ = fs::remove_file(path);
     let listener = UnixListener::bind(path)?;
     fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
@@ -98,5 +101,24 @@ fn ask(stream: &UnixStream, calls: &Sender<Call>) -> Response {
     match sent.ok().and_then(|()| rx.recv_timeout(Duration::from_secs(60)).ok()) {
         Some(r) => r,
         None => Response::Error("the agent did not answer".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_folder_made_here_is_closed() {
+        let shared = std::env::temp_dir().join(format!("sluice-socket-{}", std::process::id()));
+        fs::create_dir_all(&shared).expect("folder");
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o755)).expect("mode");
+        let mode = |p: &Path| fs::metadata(p).expect("there").permissions().mode() & 0o777;
+        start(&shared.join("a.sock"), std::sync::mpsc::channel().0).expect("starts");
+        assert_eq!(mode(&shared), 0o755);
+        start(&shared.join("own/b.sock"), std::sync::mpsc::channel().0).expect("starts");
+        assert_eq!(mode(&shared.join("own")), 0o700);
+        assert_eq!(mode(&shared.join("own/b.sock")), 0o600);
+        fs::remove_dir_all(&shared).expect("removed");
     }
 }
