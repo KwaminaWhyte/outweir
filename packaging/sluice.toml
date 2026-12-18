@@ -38,6 +38,11 @@ mode = "learn"
 # name  = "exploited list"
 # who   = { exe = "/usr/bin/sluice" }
 # where = { host = "www.cisa.gov", port = 443, proto = "tcp" }
+# On Fedora, also:
+# [[rule]]
+# name  = "Fedora updates"
+# who   = { exe = "/usr/bin/sluice" }
+# where = { host = "dl.fedoraproject.org", port = 443, proto = "tcp" }
 
 [[watch]]
 path = "/root/.ssh/id_*"

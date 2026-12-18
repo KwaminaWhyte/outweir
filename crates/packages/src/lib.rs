@@ -5,6 +5,7 @@ mod advisory;
 mod compare;
 mod database;
 mod download;
+mod fedora;
 mod lockfile;
 mod system;
 

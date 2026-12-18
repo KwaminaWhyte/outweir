@@ -10,9 +10,9 @@ use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
-    Distro, Ecosystem, Level, Package,
+    Distro, Ecosystem, Family, Level, Package,
     advisory::{Record, Versions, rating},
-    download,
+    download, fedora,
 };
 
 const KEV: &str = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
@@ -162,6 +162,11 @@ impl Database {
     }
 
     fn refresh(&mut self, eco: &Ecosystem, since: Option<&str>, say: &mut impl FnMut(&str)) -> Result<()> {
+        if let Ecosystem::System(d) = eco
+            && d.family == Family::Fedora
+        {
+            return self.refresh_fedora(eco, &d.version, since);
+        }
         if let Some(since) = since
             && let Some(new) = download::changed(eco, since)?
         {
@@ -182,6 +187,33 @@ impl Database {
         };
         let _ = fs::remove_file(temp);
         done
+    }
+
+    /// Fedora's list is small, so it is replaced whole whenever it changes.
+    fn refresh_fedora(&mut self, eco: &Ecosystem, version: &str, have: Option<&str>) -> Result<()> {
+        let Some((mark, notices)) = fedora::fetch(version, have)? else {
+            return checked(&self.sql, &eco.key(), have.unwrap_or_default());
+        };
+        let tx = self.sql.transaction()?;
+        tx.execute("DELETE FROM advisory WHERE eco = ?1", [eco.key()])?;
+        let mut insert = tx.prepare("INSERT INTO advisory VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+        for n in notices {
+            let (cves, summary) = (serde_json::to_string(&n.cves)?, clean(&n.summary));
+            for (name, fixed) in n.packages {
+                insert.execute(params![
+                    eco.key(),
+                    name,
+                    n.id,
+                    cves,
+                    n.severity,
+                    summary,
+                    serde_json::to_string(&[fixed])?
+                ])?;
+            }
+        }
+        drop(insert);
+        checked(&tx, &eco.key(), &mark)?;
+        Ok(tx.commit()?)
     }
 
     fn refresh_exploited(&mut self, etag: Option<&str>) -> Result<()> {

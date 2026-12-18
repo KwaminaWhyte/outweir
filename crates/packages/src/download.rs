@@ -26,7 +26,7 @@ pub(crate) fn full_list(eco: &Ecosystem) -> String {
     format!("{}/all.zip", folder(eco))
 }
 
-fn web() -> ureq::Agent {
+pub(crate) fn web() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(15)))
         .timeout_recv_response(Some(Duration::from_secs(30)))

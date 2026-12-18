@@ -41,7 +41,7 @@ sluiced unload         # removes every hook
 
 Stopping the agent doesn't stop protection: the last rules stay active in the kernel until `sluiced unload` or a reboot. Removing the package unloads them.
 
-`sluice-packages.timer` checks lockfiles and system packages once a day. System packages are checked on Debian, Ubuntu, RHEL, AlmaLinux and Rocky Linux. Fedora isn't in the public lists. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
+`sluice-packages.timer` checks lockfiles and system packages once a day. System packages are checked on Debian, Ubuntu, Fedora, RHEL, AlmaLinux and Rocky Linux. Fedora isn't in the public lists, so its own list of updates is used. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
 
 ## Desktop app
 

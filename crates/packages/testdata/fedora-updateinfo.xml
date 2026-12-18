@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<updates>
+  <update from="updates@fedoraproject.org" status="stable" type="security" version="2.0">
+    <id>FEDORA-2026-1b60a5536e</id>
+    <title>libXi-1.8.4-1.fc45</title>
+    <severity>Important</severity>
+    <summary>libXi-1.8.4-1.fc45 security update</summary>
+    <description>libXi 1.8.4, fixes CVE-2026-109090, CVE-2026-94282 and not CVE-12-3.</description>
+    <references>
+      <reference href="https://bugzilla.redhat.com/show_bug.cgi?id=2554375" id="2554375" type="bugzilla" title="CVE-2026-94282 libXi: out-of-bounds read in &quot;XI2&quot; &lt;events&gt; [fedora-all]"/>
+    </references>
+    <pkglist>
+      <collection short="F45">
+        <name>Fedora 45</name>
+        <package name="libXi" version="1.8.4" release="1.fc45" epoch="0" arch="src" src="https://example.org/libXi-1.8.4-1.fc45.src.rpm"><filename>libXi-1.8.4-1.fc45.src.rpm</filename></package>
+        <package name="libXi" version="1.8.4" release="1.fc45" epoch="0" arch="x86_64" src="https://example.org/a.rpm"><filename>a.rpm</filename></package>
+        <package name="libXi" version="1.8.4" release="1.fc45" epoch="0" arch="aarch64" src="https://example.org/b.rpm"><filename>b.rpm</filename></package>
+        <package name="libXi-debuginfo" version="1.8.4" release="1.fc45" epoch="0" arch="aarch64" src="https://example.org/c.rpm"><filename>c.rpm</filename></package>
+        <package name="libXi-doc" version="1.8.4" release="1.fc45" epoch="2" arch="noarch" src="https://example.org/d.rpm"><filename>d.rpm</filename></package>
+      </collection>
+    </pkglist>
+  </update>
+  <update from="updates@fedoraproject.org" status="stable" type="bugfix" version="2.0">
+    <id>FEDORA-2026-0000000000</id>
+    <title>nano-9.0-1.fc45</title>
+    <severity>None</severity>
+    <summary>nano-9.0-1.fc45 bugfix update</summary>
+    <description>Mentions CVE-2026-11111 but is not a security update.</description>
+    <pkglist><collection short="F45"><package name="nano" version="9.0" release="1.fc45" epoch="0" arch="aarch64" src="https://example.org/n.rpm"><filename>n.rpm</filename></package></collection></pkglist>
+  </update>
+  <update from="updates@fedoraproject.org" status="stable" type="security" version="2.0">
+    <id>FEDORA-2026-2222222222</id>
+    <title>onlyx86-1-1.fc45</title>
+    <severity>Low</severity>
+    <pkglist><collection short="F45"><package name="onlyx86" version="1" release="1.fc45" epoch="0" arch="x86_64" src="https://example.org/o.rpm"><filename>o.rpm</filename></package></collection></pkglist>
+  </update>
+</updates>

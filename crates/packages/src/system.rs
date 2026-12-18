@@ -12,6 +12,7 @@ pub enum Family {
     RedHat,
     Alma,
     Rocky,
+    Fedora,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -29,6 +30,7 @@ impl Family {
             Self::RedHat => "Red Hat",
             Self::Alma => "AlmaLinux",
             Self::Rocky => "Rocky Linux",
+            Self::Fedora => "Fedora",
         }
     }
 
@@ -41,6 +43,7 @@ impl Family {
             Self::RedHat => &["RHSA-"],
             Self::Alma => &["ALSA-"],
             Self::Rocky => &["RLSA-"],
+            Self::Fedora => &["FEDORA-"],
         }
     }
 
@@ -63,8 +66,8 @@ impl Distro {
             "rhel" => Family::RedHat,
             "almalinux" => Family::Alma,
             "rocky" => Family::Rocky,
-            "fedora" => bail!("Fedora isn't in the public lists that Sluice uses. Run `dnf updateinfo list --security` instead"),
-            _ => bail!("system packages can be checked on Debian, Ubuntu, RHEL, AlmaLinux and Rocky Linux only"),
+            "fedora" => Family::Fedora,
+            _ => bail!("system packages can be checked on Debian, Ubuntu, Fedora, RHEL, AlmaLinux and Rocky Linux only"),
         };
         ensure!(
             !version.is_empty(),
@@ -324,11 +327,8 @@ mod tests {
         assert!(!r.is("Red Hat:enterprise_linux_eus:10.0") && !r.is("Red Hat:enterprise_linux:1"));
         assert!(!distro("ID=debian\nVERSION_ID=\"1\"").is("Debian:13"));
         assert!(distro("ID=rocky\nVERSION_ID=\"10.1\"").is("Rocky Linux:10"));
-        for (bad, why) in [
-            ("ID=fedora\nVERSION_ID=45", "dnf updateinfo"),
-            ("ID=debian\n", "unreleased"),
-            ("ID=arch\n", "only"),
-        ] {
+        assert_eq!(distro("ID=fedora\nVERSION_ID=45").version, "45");
+        for (bad, why) in [("ID=debian\n", "unreleased"), ("ID=arch\n", "only")] {
             assert!(Distro::detect(bad).unwrap_err().to_string().contains(why), "{bad}");
         }
     }

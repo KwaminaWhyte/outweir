@@ -71,7 +71,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] AI help: explain incidents and comment on suggested rules, using the user's own provider or a local model
 - [x] Say which package an incident probably came from (npm, Python, Ruby, Rust)
 - [x] Check installed system packages on Debian, Ubuntu, RHEL, AlmaLinux and Rocky Linux
-- [ ] Check installed system packages on Fedora, which the public lists leave out
+- [x] Check installed system packages on Fedora, from its own list of updates
 - [x] SMS through the user's own Twilio account, with a daily limit
 - [x] Incident export
 - [ ] Signed updates
