@@ -85,4 +85,5 @@ Package checks and AI help came early because they don't depend on M2 to M4.
 ## Before the first public release
 - [x] Renamed from Sluice to Outweir on 18 December 2026: `sluice` was taken on crates.io, npm, PyPI and Debian
 - [x] `outweir` was free on crates.io, npm, PyPI, RubyGems, Homebrew, Snap, GitHub, GitLab, Codeberg and Docker Hub, and the .com, .dev, .io, .sh and .app domains had no registration
-- [ ] Search the trademark registers, reserve the names (crate, GitHub organisation, domain, X handle) and rename the GitHub repository
+- [x] The GitHub repository is renamed to `outweir`
+- [ ] Search the trademark registers and reserve the names (crate, GitHub organisation, domain, X handle)

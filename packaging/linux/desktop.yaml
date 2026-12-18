@@ -3,7 +3,7 @@ name: outweir-desktop
 arch: ${ARCH}
 version: ${VERSION}
 maintainer: Outweir contributors <noreply@github.com>
-homepage: https://github.com/KwaminaWhyte/sluice
+homepage: https://github.com/KwaminaWhyte/outweir
 description: |
   Desktop app for Outweir, which stops programs sending data to places you haven't approved.
   Manages the agent on this computer, and servers you reach over SSH.

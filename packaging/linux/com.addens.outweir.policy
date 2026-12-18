@@ -4,7 +4,7 @@
      every time, because being logged in must not be enough to change the rules. -->
 <policyconfig>
   <vendor>Outweir</vendor>
-  <vendor_url>https://github.com/KwaminaWhyte/sluice</vendor_url>
+  <vendor_url>https://github.com/KwaminaWhyte/outweir</vendor_url>
   <icon_name>com.addens.outweir</icon_name>
   <action id="com.addens.outweir.manage">
     <description>See and change what Outweir protects</description>

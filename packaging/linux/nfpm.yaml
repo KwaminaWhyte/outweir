@@ -3,7 +3,7 @@ name: outweir
 arch: ${ARCH}
 version: ${VERSION}
 maintainer: Outweir contributors <noreply@github.com>
-homepage: https://github.com/KwaminaWhyte/sluice
+homepage: https://github.com/KwaminaWhyte/outweir
 description: |
   Stops programs sending data to places you haven't approved.
   Watches which programs read secrets, blocks or reports what they send, and
