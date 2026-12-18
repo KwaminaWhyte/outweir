@@ -40,7 +40,8 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] List secret files that nothing watches, and never suggest allowing a place data was stolen to
 - [x] Rules for Kubernetes pods, by namespace and name, on the node they run on
 - [x] Attack tests pass on x86 (Ubuntu 26.04, kernel 7.0), with and without BPF LSM
-- [ ] Attack tests pass on RHEL 9 on x86, and on older Arm kernels than 6.4
+- [x] Attack tests pass on RHEL 9's kernel on x86 (AlmaLinux 9, emulated; not yet on RHEL itself or real hardware)
+- [ ] Attack tests pass on Arm kernels older than 6.4, which can't attach these hooks
 - [x] Attack tests pass on older kernels: 5.15 and 6.1 on x86, and RHEL 9's 5.14 on Arm
 - [x] Simulator, for building the app without a Linux machine
 - [x] deb and rpm packages
