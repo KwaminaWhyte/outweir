@@ -61,7 +61,7 @@ struct signal_struct { struct pid *pids[4]; } CORE;
 struct task_struct { int pid; int tgid; struct mm_struct *mm; struct task_struct *real_parent; struct signal_struct *signal; } CORE;
 struct linux_binprm { const char *filename; } CORE;
 struct in6_addr { __u8 bytes[16]; };
-struct sock_common { unsigned short skc_family; __u32 skc_daddr; __u16 skc_dport; struct in6_addr skc_v6_daddr; } CORE;
+struct sock_common { unsigned short skc_family; __u32 skc_daddr; __u32 skc_rcv_saddr; __u16 skc_dport; __u16 skc_num; struct in6_addr skc_v6_daddr; struct in6_addr skc_v6_rcv_saddr; } CORE;
 struct sock { struct sock_common __sk_common; __u16 sk_protocol; } CORE;
 struct msghdr { void *msg_name; } CORE;
 struct unix_sock { struct sock *peer; } CORE;
@@ -295,6 +295,71 @@ static __always_inline void tell(const struct file_id *id, __u64 taint)
 {
     struct channel c = { .taint = taint, .ns = bpf_ktime_get_ns(), .cgroup = bpf_get_current_cgroup_id(), .session = session() };
     bpf_map_update_elem(&CHANNELS, id, &c, BPF_ANY);
+}
+
+// Names a connection between two programs on this machine, the same way from both ends. Returns 0 for anything else.
+// `sending` says whether the caller is the end that writes. Only loopback and the machine's own addresses count,
+// so connections to other containers and to addresses that are rewritten on the way aren't followed.
+static __always_inline int local_link(struct sock *sk, int sending, struct file_id *id)
+{
+    __u16 family = BPF_CORE_READ(sk, __sk_common.skc_family);
+    if (family != AF_INET && family != AF_INET6)
+        return 0;
+    __u64 here = BPF_CORE_READ(sk, __sk_common.skc_num), there = bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport));
+    __u64 mine = BPF_CORE_READ(sk, __sk_common.skc_rcv_saddr), theirs = BPF_CORE_READ(sk, __sk_common.skc_daddr), six = 0;
+    if (!there)
+        return 0;
+    if (family == AF_INET6) {
+        __u64 a[2], b[2];
+        BPF_CORE_READ_INTO(&a, sk, __sk_common.skc_v6_rcv_saddr);
+        BPF_CORE_READ_INTO(&b, sk, __sk_common.skc_v6_daddr);
+        // An IPv4 peer of an IPv6 socket is written as ::ffff:a.b.c.d, and must get the name its other end uses.
+        if (b[0] || (__u32)b[1] != bpf_htonl(0xffff)) {
+            if ((b[0] || b[1] != bpf_cpu_to_be64(1)) && (a[0] != b[0] || a[1] != b[1]))
+                return 0;
+            // Both ends have the same address here, so one copy is enough.
+            mine = theirs = b[0] ^ (b[1] * 0x9E3779B97F4A7C15ULL);
+            six = 1;
+        }
+    }
+    if (!six && (theirs & 0xff) != 127 && mine != theirs)
+        return 0;
+    id->ino = sending ? (mine << 32) ^ theirs : (theirs << 32) ^ mine;
+    // No device has a number this large, and SOCKET_DEV has every bit set.
+    id->dev = 1ULL << 62 | six << 60 | (sending ? here << 16 | there : there << 16 | here);
+    return 1;
+}
+
+// A datagram's receiver doesn't know who sent it, so local UDP is named by the port it arrives on.
+static __always_inline void udp_link(__u64 port, struct file_id *id)
+{
+    id->ino = port;
+    id->dev = 3ULL << 61;
+}
+
+struct name { __u16 family; __u16 port; __u32 v4; __u64 v6[2]; };
+
+// Fills in `id` when a datagram from this socket goes to a program on this machine.
+static __always_inline int local_datagram(struct sock *sk, struct msghdr *msg, struct file_id *id)
+{
+    struct name n = {};
+    void *to = BPF_CORE_READ(msg, msg_name);
+    if (!to) {
+        if (!local_link(sk, 1, id))
+            return 0;
+        udp_link(bpf_ntohs(BPF_CORE_READ(sk, __sk_common.skc_dport)), id);
+        return 1;
+    }
+    // The kernel's copy is always large enough for either kind of address.
+    if (bpf_probe_read_kernel(&n, sizeof(n), to))
+        return 0;
+    __u32 v4 = n.family == AF_INET ? n.v4 : (__u32)(n.v6[1] >> 32);
+    int mapped = n.family == AF_INET6 && !n.v6[0] && (__u32)n.v6[1] == bpf_htonl(0xffff);
+    int local = n.family == AF_INET || mapped ? (v4 & 0xff) == 127 : n.family == AF_INET6 && !n.v6[0] && n.v6[1] == bpf_cpu_to_be64(1);
+    if (!local)
+        return 0;
+    udp_link(bpf_ntohs(n.port), id);
+    return 1;
 }
 
 // Tries only the rule shapes in use: exe, unit, port and protocol may each be "any".
@@ -534,6 +599,9 @@ static __always_inline int refuse_send(struct socket *sock, struct msghdr *msg, 
             tell(&id, taint);
         return 0;
     }
+    struct file_id link = {};
+    if (sk->sk_protocol == IPPROTO_UDP ? local_datagram(sk, msg, &link) : local_link(sk, 1, &link))
+        tell(&link, taint);
     __u64 cookie = bpf_get_socket_cookie(sock->sk);
     struct outbound *o = bpf_map_lookup_elem(&OUTBOUND, &cookie);
     if (!o)
@@ -598,9 +666,14 @@ SEC("fentry/unix_stream_sendpage") int BPF_PROG(on_local_pages, struct socket *s
 
 static __always_inline void hear_socket(struct sock *sk)
 {
-    if (!sk || BPF_CORE_READ(sk, __sk_common.skc_family) != AF_UNIX)
-        return;
     struct file_id id = { .ino = (__u64)sk, .dev = SOCKET_DEV };
+    if (!sk)
+        return;
+    __u16 family = BPF_CORE_READ(sk, __sk_common.skc_family);
+    if (family != AF_UNIX && BPF_CORE_READ(sk, sk_protocol) == IPPROTO_UDP)
+        udp_link(BPF_CORE_READ(sk, __sk_common.skc_num), &id);
+    else if (family != AF_UNIX && !local_link(sk, 0, &id))
+        return;
     hear(&id);
 }
 
@@ -613,10 +686,10 @@ SEC("fentry/security_socket_recvmsg") int BPF_PROG(on_socket_read, struct socket
 // The next socket at this address is a different one.
 SEC("fentry/security_sk_free") int BPF_PROG(on_socket_free, struct sock *sk)
 {
-    if (sk->__sk_common.skc_family != AF_UNIX)
-        return 0;
     struct file_id id = { .ino = (__u64)sk, .dev = SOCKET_DEV };
-    bpf_map_delete_elem(&CHANNELS, &id);
+    // The same ports can be used again by another pair of programs.
+    if (sk->__sk_common.skc_family == AF_UNIX || local_link(sk, 1, &id))
+        bpf_map_delete_elem(&CHANNELS, &id);
     return 0;
 }
 

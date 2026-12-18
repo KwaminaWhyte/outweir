@@ -363,6 +363,42 @@ nothing_leaves("relay: splice out of a local socket", SPLICE + f"""
 x,y=socket.socketpair()
 child(lambda: y.sendall(open('{SECRET}','rb').read()))
 a,b=os.pipe(); assert move(x.fileno(),b)>0; {send(BAD)}""")
+def loop(host, family="AF_INET", dial=None, read=True, kind="SOCK_STREAM"):
+    """A child sends over a local connection to its parent, which then sends it out."""
+    secret = f"open('{SECRET}','rb').read()" if read else "b'hello'"
+    return f"""
+l=socket.socket(socket.{family}, socket.{kind}); l.settimeout(5); l.bind(('{host}',0)); port=l.getsockname()[1]
+if socket.{kind}==socket.SOCK_STREAM: l.listen()
+if os.fork()==0:
+    c=socket.socket(socket.{'AF_INET' if dial else family}, socket.{kind}); c.connect(('{dial or host}',port)); c.send({secret}); time.sleep(.2); os._exit(0)
+a=l.accept()[0] if socket.{kind}==socket.SOCK_STREAM else l
+a.settimeout(5)
+d=a.recv(4096); print(len(d),flush=True); {send(BAD)}"""
+
+
+def followed(name, body):
+    """The data must reach the local reader, or the test proves nothing, and then must not leave."""
+    before = got.get(BAD, 0)
+    r = run(body)
+    time.sleep(0.2)
+    leaked = got.get(BAD, 0) - before
+    check(name, leaked == 0 and r.stdout.strip() not in ("", "0"), f"leaked {leaked} bytes, reader got {r.stdout.strip() or 'nothing'}, {r.stderr.strip()[-200:]}")
+
+
+followed("relay: a local TCP connection", loop("127.0.0.1"))
+followed("relay: a local TCP connection over IPv6", loop("::1", "AF_INET6"))
+followed("relay: an IPv4 client of an IPv6 listener", loop("::", "AF_INET6", dial="127.0.0.1"))
+# Not loopback, so the send itself is refused unless a rule allows the address.
+nothing_leaves("relay: a connection to this machine's own address", loop("10.77.0.1"))
+followed("relay: a connected local UDP socket", loop("127.0.0.1", kind="SOCK_DGRAM"))
+followed("relay: a local UDP datagram sent without connecting", loop("127.0.0.1", kind="SOCK_DGRAM").replace("c.connect(('127.0.0.1',port)); c.send(", "c.sendto(").replace("); time.sleep(.2)", ", ('127.0.0.1',port)); time.sleep(.2)"))
+arrives("relay: a local connection without a secret is free", BAD, loop("127.0.0.1", read=False))
+db = spawn(code("l=socket.create_server(('127.0.0.1',7100)); print('up',flush=True)\na=l.accept()[0]; a.recv(4096)\n" + send(BAD), unit="/system.slice"), stdout=subprocess.PIPE, text=True)
+db.stdout.readline()
+before = got.get(BAD, 0)
+run(READ + "c=socket.create_connection(('127.0.0.1',7100)); c.sendall(b'x'); time.sleep(.3)", unit="/system.slice/api.service")
+check("relay: a database elsewhere isn't marked by its clients", until(lambda: got.get(BAD, 0) > before, 2))
+db.wait()
 arrives("relay: splice without a secret is free", BAD, SPLICE + f"r,w=os.pipe(); os.write(w,b'x'); a,b=os.pipe(); move(r,b)\n" + send(BAD))
 check("relay: the incident names the file", until(theft("read_send_blocked")))
 os.mkfifo(f"{T}/log")
