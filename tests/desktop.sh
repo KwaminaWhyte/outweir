@@ -6,10 +6,10 @@ export DEBIAN_FRONTEND=noninteractive
 cd "$(dirname "$0")/.."
 if command -v apt-get >/dev/null; then
   apt-get update -qq
-  apt-get install -y -qq ./dist/*.deb ./dist/desktop/*.deb xvfb openbox xdotool imagemagick dbus desktop-file-utils mesa-vulkan-drivers >/dev/null 2>&1
+  apt-get install -y -qq ./dist/*.deb ./dist/desktop/*.deb xvfb openbox xdotool imagemagick dbus desktop-file-utils mesa-vulkan-drivers python3-dbus python3-gi >/dev/null 2>&1
 else
   dnf install -y -q --nogpgcheck ./dist/*.rpm ./dist/desktop/*.rpm xorg-x11-server-Xvfb openbox xdotool ImageMagick dbus-daemon \
-    desktop-file-utils mesa-vulkan-drivers >/dev/null 2>&1
+    desktop-file-utils mesa-vulkan-drivers python3-dbus python3-gobject >/dev/null 2>&1
 fi
 desktop-file-validate /usr/share/applications/com.addens.sluice.desktop
 pkaction --action-id com.addens.sluice.manage --verbose | grep 'implicit active: *auth_admin$'
@@ -25,6 +25,8 @@ finish() {
   code=$?
   rm -f /etc/polkit-1/rules.d/10-sluice-test.rules
   pkill -u ama -x sluice-app || true
+  pkill -u ama -f tray_host.py || true
+  pkill -u ama -x dbus-daemon || true
   pkill -x openbox || true
   pkill -x Xvfb || true
   exit $code
@@ -85,8 +87,36 @@ shot guard
 sluice status | grep -i '^mode.*guard'
 # That permission covers one command, nothing else.
 if as_ama pkexec --disable-internal-agent /usr/bin/sluice mode isolate 2>/dev/null; then echo "the permission is too wide"; exit 1; fi
-DISPLAY=:7 xdotool windowclose "$(window)" || true
-pkill -u ama -x sluice-app || true
-sleep 2
+# This desktop has no tray, so the close button ends the app.
+DISPLAY=:7 xdotool windowactivate "$(window)"
+sleep 1
+DISPLAY=:7 xdotool key alt+F4
+sleep 3
+if pgrep -u ama -x sluice-app >/dev/null; then echo "without a tray, closing the window left the app running unseen"; exit 1; fi
 if opened; then echo "the root helper outlived the app"; exit 1; fi
+
+# On a desktop with a tray, closing the window leaves the app running, and the tray icon brings the window back.
+bus=$(as_ama dbus-daemon --session --fork --print-address)
+on_bus() { as_ama env DBUS_SESSION_BUS_ADDRESS="$bus" "$@"; }
+rm -f /tmp/ama/item /tmp/tray.log
+on_bus python3 tests/tray_host.py /tmp/ama/item >/tmp/tray.log 2>&1 &
+for _ in $(seq 20); do grep -q ready /tmp/tray.log && break; sleep 1; done
+on_bus sluice-app >/tmp/app.log 2>&1 &
+for _ in $(seq 30); do [ -n "$(window)" ] && break; sleep 1; done
+sleep 4
+[ -s /tmp/ama/item ] || { echo "the app put no icon in the tray"; cat /tmp/app.log /tmp/tray.log; exit 1; }
+seen() { DISPLAY=:7 xdotool search --onlyvisible --name '^Sluice$' | tail -1; }
+[ -n "$(seen)" ] || { echo "the window isn't shown"; exit 1; }
+# The close button asks. `xdotool windowclose` would destroy the window without asking.
+DISPLAY=:7 xdotool windowactivate "$(window)"
+sleep 1
+DISPLAY=:7 xdotool key alt+F4
+sleep 2
+pgrep -u ama -x sluice-app >/dev/null || { echo "closing the window ended the app, though there is a tray"; cat /tmp/app.log; exit 1; }
+if [ -n "$(seen)" ]; then echo "the closed window is still shown"; exit 1; fi
+on_bus dbus-send --session --dest="$(cat /tmp/ama/item)" --type=method_call /StatusNotifierItem org.kde.StatusNotifierItem.Activate int32:0 int32:0
+sleep 2
+[ -n "$(seen)" ] || { echo "the tray icon didn't bring the window back"; cat /tmp/app.log; exit 1; }
+echo "tray: closing keeps the app, and the icon reopens it"
+pkill -u ama -x sluice-app || true
 echo "desktop test passed"

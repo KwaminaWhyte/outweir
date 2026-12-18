@@ -15,6 +15,8 @@ mod system;
 mod tests;
 #[cfg(target_os = "macos")]
 mod tray;
+#[cfg(target_os = "linux")]
+mod tray_linux;
 mod workspaces;
 
 use app::Sluice;
@@ -143,6 +145,15 @@ fn main() {
                     false
                 }),
                 Err(e) => eprintln!("no menu bar icon: {e:#}"),
+            }
+            // Linux can't hide a window, so it goes to the taskbar. The tray icon brings it back.
+            #[cfg(target_os = "linux")]
+            match tray_linux::start(&view, window.window_handle(), cx) {
+                Ok(()) => window.on_window_should_close(cx, |window, _| {
+                    window.minimize_window();
+                    false
+                }),
+                Err(e) => eprintln!("closing the window will quit Sluice: {e:#}"),
             }
             cx.new(|cx| Root::new(view, window, cx))
         });

@@ -409,7 +409,7 @@ impl Sluice {
     }
 
     /// The number of critical incidents on every machine, and one line about how things are.
-    #[cfg(any(test, target_os = "macos"))]
+    #[cfg(any(test, target_os = "macos", target_os = "linux"))]
     pub fn headline(&self) -> (usize, String) {
         let open = |m: &Machine| m.data.as_ref().map_or(0, |d| d.incidents.iter().filter(|i| is_open(i)).count());
         let total = self.machines.iter().map(open).sum();

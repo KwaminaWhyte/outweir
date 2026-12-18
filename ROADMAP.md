@@ -57,7 +57,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Popup notifications, with buttons
 - [x] "Ask" mode: a new destination is blocked, and you allow it or keep it blocked from the popup or the app
 - [x] Linux build of the app, which unlocks this computer's agent with an administrator's password
-- [ ] Tray icon on Linux, so popups keep arriving after the window is closed
+- [x] Tray icon on Linux, so popups keep arriving after the window is closed (on desktops that have a tray)
 
 ## M3 macOS protection
 - [ ] Network and file sensors

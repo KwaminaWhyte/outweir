@@ -52,7 +52,7 @@ packaging/macos/bundle.sh && open dist/Sluice.app     # macOS
 packaging/linux/build.sh desktop                      # Linux: dist/desktop/*.deb and *.rpm, built in Docker
 ```
 
-On macOS, closing the window hides it, and Sluice stays in the menu bar so alerts keep arriving. Quit from that icon. On Linux there is no tray icon yet, so closing the window quits the app and its popups stop. The agent keeps protecting the computer, and email and webhook alerts still arrive.
+On macOS, closing the window hides it, and Sluice stays in the menu bar so alerts keep arriving. Quit from that icon. On Linux desktops with a tray (KDE, Xfce, Cinnamon, or GNOME with the AppIndicator extension) Sluice puts an icon there, and closing the window sends it to the taskbar; click the icon to bring it back, or quit from its menu. On a desktop without a tray, closing the window quits the app and its popups stop. Either way the agent keeps protecting the computer, and email and webhook alerts still arrive.
 
 The Linux app needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later), on Wayland or X11. The local agent stays locked until you enter an administrator's password, each time the app starts.
 
