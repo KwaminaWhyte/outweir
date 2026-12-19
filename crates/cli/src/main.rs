@@ -1,4 +1,12 @@
 //! `outweir`: talks to the agent on this machine, and checks packages without it.
+// `println!` panics when the reader has gone, as in `outweir packages | head`. These stop quietly instead.
+macro_rules! print {
+    ($($arg:tt)*) => { $crate::out(format_args!($($arg)*), false) };
+}
+macro_rules! println {
+    ($($arg:tt)*) => { $crate::out(format_args!($($arg)*), true) };
+}
+
 mod ai;
 mod packages;
 mod secrets;
@@ -37,6 +45,20 @@ outweir update [--install]  Look for a newer Outweir and check its signatures. -
 
 Changes undo themselves after 5 minutes unless confirmed. --now skips that.
 Isolating takes effect at once and is kept.";
+
+fn out(text: std::fmt::Arguments, line: bool) {
+    use std::io::Write;
+    let mut to = std::io::stdout().lock();
+    let done = to.write_fmt(text).and_then(|()| if line { to.write_all(b"\n") } else { Ok(()) });
+    match done {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
+        Err(e) => {
+            eprintln!("outweir: can't write the output: {e}");
+            std::process::exit(1)
+        }
+    }
+}
 
 fn socket() -> PathBuf {
     std::env::var_os("OUTWEIR_SOCKET").map_or_else(|| SOCKET.into(), PathBuf::from)

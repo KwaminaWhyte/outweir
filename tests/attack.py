@@ -96,26 +96,30 @@ def smtp():
     s = socket.create_server(("127.0.0.1", 2525))
     while True:
         c, _ = s.accept()
-        f = c.makefile("rwb", 0)
-        f.write(b"220 test\r\n")
-        data = None
-        for raw in f:
-            line = raw.decode().rstrip()
-            if data is not None:
-                if line == ".":
-                    mails.append("\n".join(data))
-                    data = None
-                    f.write(b"250 ok\r\n")
+        # A client that hangs up early must not end the server.
+        try:
+            f = c.makefile("rwb", 0)
+            f.write(b"220 test\r\n")
+            data = None
+            for raw in f:
+                line = raw.decode().rstrip()
+                if data is not None:
+                    if line == ".":
+                        mails.append("\n".join(data))
+                        data = None
+                        f.write(b"250 ok\r\n")
+                    else:
+                        data.append(line)
+                elif line.upper() == "DATA":
+                    data = []
+                    f.write(b"354 go\r\n")
+                elif line.upper() == "QUIT":
+                    f.write(b"221 bye\r\n")
+                    break
                 else:
-                    data.append(line)
-            elif line.upper() == "DATA":
-                data = []
-                f.write(b"354 go\r\n")
-            elif line.upper() == "QUIT":
-                f.write(b"221 bye\r\n")
-                break
-            else:
-                f.write(b"250 ok\r\n")
+                    f.write(b"250 ok\r\n")
+        except OSError:
+            pass
         c.close()
 
 
@@ -877,6 +881,10 @@ open(f"{T}/ai.toml", "w").write('mode = "learn"\n[ai]\nprovider = "openai-compat
 
 def cli(*args, conf="ai.toml"):
     return subprocess.run([f"{BIN}/outweir", *args], env={"OUTWEIR_SOCKET": SOCK, "OUTWEIR_CONFIG": f"{T}/{conf}"}, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+
+gone = subprocess.run(f"(sleep 0.3; {BIN}/outweir; echo $? >&2) | true", shell=True, capture_output=True, text=True)
+check("cli: a reader that leaves early is not an error", gone.stderr.strip() == "0", gone.stderr)
 
 
 r = cli("explain", which, conf="outweir.toml")
