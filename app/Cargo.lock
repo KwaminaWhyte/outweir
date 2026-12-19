@@ -4595,7 +4595,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-ai"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "outweir-model",
@@ -4607,7 +4607,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-app"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "futures",
@@ -4632,7 +4632,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "outweir-protocol",
@@ -4641,14 +4641,14 @@ dependencies = [
 
 [[package]]
 name = "outweir-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "outweir-policy"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "glob",
@@ -4659,7 +4659,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "outweir-model",
  "serde",
@@ -4667,7 +4667,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-sim"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "outweir-model",
