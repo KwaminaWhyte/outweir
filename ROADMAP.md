@@ -92,8 +92,8 @@ Package checks and AI help came early because they don't depend on M2 to M4.
 
 Picked from what users of other outbound firewalls and CI egress tools ask for, where it fits what Outweir already does. None of these change the v1 milestones above.
 
-- [ ] Rules for a whole domain, such as `host = "*.github.com"`, kept up to date from the name lookups the agent sees
-- [ ] An example config for a coding agent in a container: its model provider and package registries, and nothing else
+- [x] Rules for a whole domain, such as `host = "*.github.com"`, kept up to date from the name lookups the agent sees
+- [x] An example config for a coding agent in a container: its model provider and package registries, and nothing else (`docs/examples/coding-agent.toml`; the config is checked, but not yet run against a real agent)
 - [ ] A GitHub Action that runs Outweir on a CI runner in audit or block mode and prints what the job reached (closes T9 for runners you control; needs working Actions minutes to test)
 - [ ] Watch for writes to files that run code later: shell profiles, git hooks, and the settings of editors and coding agents, which this year's npm worms used to stay
 - [x] Arch Linux package (agent only), and openSUSE Leap in the distro tests. The desktop app isn't packaged for either yet

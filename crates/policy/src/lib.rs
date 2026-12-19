@@ -262,6 +262,15 @@ pub fn parse_net(s: &str) -> Result<(IpAddr, u8)> {
 }
 
 /// True if nobody on the network can read what is sent to this address.
+/// Whether a rule's `host` covers this name. `*.example.com` covers every name under example.com, but not example.com.
+pub fn host_covers(host: &str, name: &str) -> bool {
+    let name = name.trim_end_matches('.');
+    match host.strip_prefix('*') {
+        Some(ending) => name.len() > ending.len() && name.to_ascii_lowercase().ends_with(&ending.to_ascii_lowercase()),
+        None => host.eq_ignore_ascii_case(name),
+    }
+}
+
 /// True for https, and for plain http to this machine.
 pub fn private(url: &str) -> bool {
     let host = url.strip_prefix("http://").map(|r| r.split(['/', '?']).next().unwrap_or(""));
@@ -398,7 +407,18 @@ impl Rule {
             ensure!(!unit.contains('/') && unit.contains('.'), "`unit` should look like `api.service`");
         }
         match (&self.to.host, &self.to.net, &self.to.container) {
-            (Some(h), None, None) => ensure!(!h.is_empty() && !h.contains(['*', '/', ':']), "`host` must be one plain name"),
+            (Some(h), None, None) => {
+                // `*.example.com` is every name under example.com. Never a whole ending such as `*.com`.
+                let name = h.strip_prefix("*.").unwrap_or(h);
+                ensure!(
+                    !name.is_empty() && !name.contains(['*', '/', ':']) && !name.starts_with('.') && !name.ends_with('.'),
+                    "`host` must be one plain name, or `*.` and a name"
+                );
+                ensure!(
+                    name.len() == h.len() || name.contains('.'),
+                    "`host = \"{h}\"` would cover a whole top-level domain"
+                );
+            }
             (None, None, Some(_)) => {}
             (None, Some(n), None) => drop(parse_net(n)?),
             _ => bail!("`where` needs one of `host`, `net` or `container`"),
@@ -413,6 +433,29 @@ mod tests {
 
     fn rule(who: &str, to: &str) -> Result<Config> {
         Config::parse(&format!("mode = \"enforce\"\n[[rule]]\nname = \"t\"\nwho = {who}\nwhere = {to}"))
+    }
+
+    #[test]
+    fn the_example_configs_are_valid() {
+        let agent = Config::parse(include_str!("../../../docs/examples/coding-agent.toml")).unwrap();
+        assert!(agent.rule.len() >= 5 && agent.rule.iter().all(|r| r.who.container.is_some()));
+    }
+
+    #[test]
+    fn a_host_may_be_every_name_under_a_domain() {
+        let rule = |h: &str| {
+            Config::parse(&format!(
+                "mode = \"learn\"\n[[rule]]\nname = \"x\"\nwho = {{ any = true }}\nwhere = {{ host = \"{h}\", port = 443 }}"
+            ))
+        };
+        assert!(rule("*.github.com").is_ok() && rule("api.github.com").is_ok());
+        for bad in ["*.com", "*", "*.", "a.*.com", "*github.com", "*.github.com.", "*..com"] {
+            assert!(rule(bad).is_err(), "{bad}");
+        }
+        assert!(host_covers("*.github.com", "api.github.com") && host_covers("*.github.com", "A.B.GitHub.com."));
+        assert!(!host_covers("*.github.com", "github.com") && !host_covers("*.github.com", "evilgithub.com"));
+        assert!(!host_covers("*.github.com", "github.com.evil.example") && !host_covers("api.github.com", "x.api.github.com"));
+        assert!(host_covers("api.github.com", "API.github.com"));
     }
 
     #[test]

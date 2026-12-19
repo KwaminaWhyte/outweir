@@ -12,7 +12,7 @@ use std::{
 };
 
 use outweir_model::{FileId, SecretFile, pod_matches};
-use outweir_policy::{Config, Where, parse_net};
+use outweir_policy::{Config, Where, host_covers, parse_net};
 use outweir_sensor_linux::{KernelConfig, KernelRule, Sensor, WatchedFile};
 
 use crate::{
@@ -23,6 +23,8 @@ use crate::{
 
 /// Old addresses stay allowed this long, since programs hold on to them.
 const GRACE: Duration = Duration::from_secs(600);
+/// How long an address heard for a rule like `*.example.com` stays allowed.
+const WIDE_GRACE: Duration = Duration::from_secs(3600);
 const MAX_FILES: usize = 4000;
 
 /// Looks names up on its own thread, because a dead DNS server can take many seconds to give up on.
@@ -149,9 +151,12 @@ impl Resolver {
     /// Uses an answer some program just received, so a rule keeps up with a name whose addresses rotate.
     /// Returns true when a rule needs the new address.
     pub fn heard(&mut self, name: &str, ips: &[IpAddr]) -> bool {
-        let Some(known) = self.hosts.get_mut(name) else { return false };
         let now = Instant::now();
-        ips.iter().filter(|ip| known.insert(**ip, now).is_none()).count() > 0
+        let mut new = false;
+        for (_, known) in self.hosts.iter_mut().filter(|(host, _)| host_covers(host, name)) {
+            new |= ips.iter().filter(|ip| known.insert(**ip, now).is_none()).count() > 0;
+        }
+        new
     }
 
     /// True for names the config already trusts, so their lookups aren't studied.
@@ -171,7 +176,9 @@ impl Resolver {
         }
         let now = Instant::now();
         if new || (self.lookups.waiting == 0 && self.next_lookup.is_none_or(|t| t <= now)) {
-            self.lookups.ask(names.into_iter().cloned().collect());
+            // The names under a domain can't be listed, so those rules only learn from the lookups of other programs.
+            self.lookups
+                .ask(names.into_iter().filter(|n| !n.starts_with('*')).cloned().collect());
             self.next_lookup = Some(now + Duration::from_secs(30));
         }
         // New rules should work at once if DNS is healthy, but a dead server must not hold up the agent.
@@ -182,6 +189,11 @@ impl Resolver {
             }
         }
         for (name, ips) in &mut self.hosts {
+            if name.starts_with('*') {
+                // Nothing asks again for these, and a program may keep an answer for a while before it connects.
+                ips.retain(|_, seen| seen.elapsed() < WIDE_GRACE);
+                continue;
+            }
             let newest = ips.values().max().copied();
             // Keep the last known answers if name lookups are failing altogether.
             ips.retain(|_, seen| newest.is_some_and(|n| n.duration_since(*seen) < GRACE));

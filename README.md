@@ -13,7 +13,7 @@ Open source, written in Rust, with eBPF hooks in the kernel. No account, no clou
 - **Blocks the send, not only the install.** A program that read a secret can't send to a destination without a rule. The secret is followed through child processes, pipes, copied files, local sockets and shared memory.
 - **Says what to do next.** Each incident names the program, the package it came from (npm, Python, Ruby, Rust), where it tried to send, and which keys to replace. Never the values.
 - **Watches the files thieves look for, from the first start:** SSH keys, AWS, kube and gcloud credentials, and the logins of npm, GitHub CLI, git, Docker, PyPI and Cargo. Add your own, or plant decoys.
-- **Outbound rules per program, service, container or pod.** By address or by name, for Docker, Podman and Kubernetes.
+- **Outbound rules per program, service, container or pod.** By address, by name or for a whole domain (`*.example.com`), for Docker, Podman and Kubernetes. There is an [example for a coding agent in a container](docs/examples/coding-agent.toml): its model provider and the package registries, and nothing else.
 - **Safe to try.** It starts in Learn mode, which blocks nothing, and suggests rules from what it saw. Every change undoes itself after 5 minutes unless you confirm it.
 - **Alerts where you already look:** Slack, Discord, ntfy, email, a signed webhook or SMS.
 - **Checks what is installed.** Lockfiles and system packages against the public lists of malicious and vulnerable packages, matched on your machine.

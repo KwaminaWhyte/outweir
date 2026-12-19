@@ -23,6 +23,12 @@ mode = "learn"
 # who   = { unit = "api.service", exe = "/srv/api/bin/api" }
 # where = { host = "db.internal", port = 5432, proto = "tcp" }
 
+# `host` may be every name under a domain. Such a rule learns addresses from the lookups it sees.
+# [[rule]]
+# name  = "API to its object storage"
+# who   = { unit = "api.service", exe = "/srv/api/bin/api" }
+# where = { host = "*.storage.example.com", port = 443, proto = "tcp" }
+
 # Container rules use Docker or Podman names and cover everything in the container.
 # [[rule]]
 # name  = "shop to its database"

@@ -818,6 +818,18 @@ nothing_leaves("dns: a rule by name allows nothing before the name is known", se
 check("dns: and status says so", any("late.example.test" in p for p in ask("status")["status"]["problems"]))
 run(ASK + "ask('late.example.test')")
 arrives("dns: a rule by name accepts an address the moment it is answered", BAD, send(BAD))
+WIDE = f"""
+[[rule]]
+name = "a whole domain"
+who = {{ any = true }}
+where = {{ host = "*.wide.example.test", port = {BAD} }}
+"""
+start("enforce", WIDE)
+check("dns: a rule for a whole domain is no problem before a name is known", not any("wide.example" in p for p in ask("status")["status"]["problems"]), ask("status"))
+run(ASK + "ask('wide.example.test'); ask('evilwide.example.test'); ask('a.wide.example.test.evil.test')")
+time.sleep(0.3)
+nothing_leaves("dns: names that only look like the domain allow nothing", send(BAD))
+arrives("dns: a name under the domain is allowed straight after its answer", BAD, ASK + "ask('api.wide.example.test')\n" + send(BAD))
 sh("umount $(readlink -f /etc/resolv.conf)")
 
 # ---------- unusual uploads ----------

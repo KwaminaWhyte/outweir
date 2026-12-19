@@ -1,0 +1,49 @@
+# A coding agent in a container that may reach its model provider and the package registries, and nothing else.
+# Start the container with a name this matches, for example: docker run --name agent-myproject ...
+# Try it in "learn" first and read `outweir learned`: your agent may need a few more names than these.
+mode = "enforce"
+
+# The model provider. Change this to yours.
+[[rule]]
+name  = "agent to its model"
+who   = { container = "agent-*" }
+where = { host = "api.anthropic.com", port = 443, proto = "tcp" }
+
+# Package registries.
+[[rule]]
+name  = "agent to npm"
+who   = { container = "agent-*" }
+where = { host = "registry.npmjs.org", port = 443, proto = "tcp" }
+
+[[rule]]
+name  = "agent to PyPI"
+who   = { container = "agent-*" }
+where = { host = "pypi.org", port = 443, proto = "tcp" }
+
+[[rule]]
+name  = "agent to PyPI's files"
+who   = { container = "agent-*" }
+where = { host = "files.pythonhosted.org", port = 443, proto = "tcp" }
+
+# Reading code from GitHub. Leave these out if the agent works on a mounted folder and never fetches.
+# A program that may reach GitHub can also upload there, so give the container no token that can write
+# anywhere you care about.
+[[rule]]
+name  = "agent to GitHub"
+who   = { container = "agent-*" }
+where = { host = "github.com", port = 443, proto = "tcp" }
+
+# Every name under a domain. Such a rule learns addresses from the lookups it sees, so a name works from
+# its first lookup on. A program that connects within a moment of the answer may be refused once.
+[[rule]]
+name  = "agent to GitHub's file servers"
+who   = { container = "agent-*" }
+where = { host = "*.githubusercontent.com", port = 443, proto = "tcp" }
+
+# Secrets on the host that no container should be reading. A read is an incident on its own.
+[[watch]]
+path = "/home/*/.ssh/id_*"
+readers = ["/usr/bin/ssh", "/usr/bin/ssh-add", "/usr/bin/ssh-keygen"]
+
+[[watch]]
+path = "/home/*/.aws/credentials"
