@@ -47,7 +47,7 @@ Stopping the agent doesn't stop protection: the last rules stay active in the ke
 
 ### Updates
 
-If Outweir came from a signed apt or dnf repository, the system's own updates cover it. Otherwise `outweir update` looks for a newer release at the address in the config and `outweir update --install` installs it. Nothing is fetched unless you run the command. The packaged config points at this project's releases:
+If Outweir came from a signed apt or dnf repository, the system's own updates cover it. Otherwise `outweir update` looks for a newer release at the address in the config and `outweir update --install` installs it. Nothing is fetched unless you run the command. To use this project's releases, add this to the config:
 
 ```toml
 [update]

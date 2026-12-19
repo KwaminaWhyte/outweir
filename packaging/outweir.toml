@@ -107,7 +107,7 @@ path = "/home/*/.npmrc"
 
 # `outweir update` looks here for a newer Outweir, and only when you run it. Not needed if Outweir came from a signed
 # apt or dnf repository. In enforce mode it also needs a rule for /usr/bin/outweir to reach the address.
-# `keys` names more root keys to trust, for people who publish their own builds.
-[update]
-url = "https://github.com/KwaminaWhyte/outweir/releases/latest/download"
+# The root key of official releases is built in. `keys` names others to trust, for people who publish their own builds.
+# [update]
+# url = "https://github.com/KwaminaWhyte/outweir/releases/latest/download"
 # keys = ["another publisher's root key"]
