@@ -12,8 +12,8 @@ use sha2::{Digest, Sha256};
 pub use fetch::{download, read};
 pub use sign::{describe, new_key, sign_keys, sign_release};
 
-/// The root keys of official releases. There is none yet, so for now the config has to name one.
-pub const ROOT_KEYS: &[&str] = &[];
+/// The root keys of official releases. To replace one, list the new key beside it for a release or two first.
+pub const ROOT_KEYS: &[&str] = &["1130b1ec70e01b8dbbbee9385fcea19a9dc56de86e27e4a6513d8432d709f079"];
 
 // A signature made for one kind of list can't be passed off as the other.
 const FOR_KEYS: &str = "outweir release keys\n";

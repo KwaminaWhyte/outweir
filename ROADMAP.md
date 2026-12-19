@@ -1,6 +1,6 @@
 # Roadmap
 
-**About 52% of v1 is done.** The Linux agent alone is about 73% done. These are estimates of effort, not measurements. Last updated 18 December 2026.
+**About 52% of v1 is done.** The Linux agent alone is about 73% done. These are estimates of effort, not measurements. Last updated 19 December 2026.
 
 | Milestone | Share of v1 | Done |
 |---|---|---|
@@ -77,7 +77,8 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] SMS through the user's own Twilio account, with a daily limit
 - [x] Incident export
 - [x] Signed updates: `outweir update` checks a release against an offline root key and refuses altered, expired, replayed and older ones (`tests/update.sh`, with throwaway keys)
-- [ ] Publish releases (needs the real root key and a web address)
+- [x] Publish releases: packages for Arm and x86 on GitHub, with a signed list
+- [ ] Make the root key on a machine that was never online (the first one was made on a development machine)
 - [ ] Outside security review
 
 Package checks and AI help came early because they don't depend on M2 to M4.
