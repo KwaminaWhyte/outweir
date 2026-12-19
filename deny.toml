@@ -1,0 +1,24 @@
+# Read by `cargo deny check`, which tests/run.sh runs. Covers the agent's workspace; `app/` has its own lock file.
+[graph]
+targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu"]
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+allow = ["Apache-2.0", "MIT", "MIT-0", "ISC", "0BSD", "BSD-3-Clause", "Zlib", "Unicode-3.0", "CDLA-Permissive-2.0"]
+
+# This project's own crates. The kernel programs are GPL-2.0, as the kernel requires.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

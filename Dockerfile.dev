@@ -1,4 +1,14 @@
-FROM rust:1-bookworm
+# Pinned, so a release can be built again to the same bytes (tests/reproducible.sh). The apt packages below still follow Debian 12.
+FROM rust:1-bookworm@sha256:06c6f058ead65e977c85a8efe6896e543d0785db44c185831733b58ec74084cd
 RUN rustup toolchain install 1.100.1 --profile minimal -c rustfmt -c clippy
 RUN apt-get update && apt-get install -y --no-install-recommends clang libbpf-dev linux-libc-dev python3 iproute2 && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
+# cargo-deny, pinned by checksum. tests/run.sh uses it to check dependencies for known holes, licences and sources.
+RUN set -e; case "$(uname -m)" in \
+      aarch64) sum=7058ed596d0c395c793f8b9da2a5f9c1701bcf80988bead0e3774b30fc15b68d ;; \
+      x86_64) sum=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c ;; \
+    esac; \
+    name="cargo-deny-0.22.3-$(uname -m)-unknown-linux-musl"; \
+    curl -fsSL -o /tmp/deny.tgz "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/$name.tar.gz"; \
+    echo "$sum  /tmp/deny.tgz" | sha256sum -c -; \
+    tar -xzf /tmp/deny.tgz -C /tmp; mv "/tmp/$name/cargo-deny" /usr/local/bin/; rm -rf /tmp/deny.tgz "/tmp/$name"

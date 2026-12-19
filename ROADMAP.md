@@ -79,6 +79,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Incident export
 - [x] Signed updates: `outweir update` checks a release against an offline root key and refuses altered, expired, replayed and older ones (`tests/update.sh`, with throwaway keys)
 - [x] Publish releases: packages for Arm and x86 on GitHub, with a signed list
+- [x] The agent's packages build again to the same bytes (`tests/reproducible.sh`), and `cargo deny` checks its dependencies in every test run
 - [ ] Make the root key on a machine that was never online (the first one was made on a development machine)
 - [ ] Outside security review
 

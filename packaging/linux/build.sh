@@ -19,8 +19,10 @@ else
   APP=1 ./dev.sh sh -c 'cargo build --release --locked --quiet && cp /target/release/outweir-app /src/target-linux/ && dpkg --print-architecture >/src/target-linux/arch
     for s in 128 256 512; do convert /src/packaging/macos/icon.png -resize ${s}x$s /src/target-linux/icon-$s.png; done'
 fi
+# The time of the last commit and a fixed machine name go into the packages, so building again gives the same files.
+stamp="$(git log -1 --format=%ct 2>/dev/null || echo 0)"
 for kind in deb rpm; do
-  docker run --rm -v "$PWD":/src -w /src \
+  docker run --rm --hostname outweir-build -v "$PWD":/src -w /src -e SOURCE_DATE_EPOCH="$stamp" \
     -e ARCH="$(cat target-linux/arch)" -e VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" \
     goreleaser/nfpm@sha256:e99e1949b642d2062086ad5d26e83259ff063ee5e05d7dfec2d031af6d3e9c61 \
     package -f "packaging/linux/$config" -p "$kind" -t "$out/"

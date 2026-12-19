@@ -56,6 +56,8 @@ url = "https://github.com/KwaminaWhyte/outweir/releases/latest/download"
 # keys = ["another publisher's root key"]
 ```
 
+From the release after 0.1.0, the agent's packages can be built again to the same bytes: check out the release's tag, run `packaging/linux/build.sh`, and compare `dist/` with the release's `SHA256SUMS`. The build container is pinned for this, but its Debian packages are not, so an old release may stop matching after Debian updates its compiler. The desktop app's packages aren't checked this way yet.
+
 A release is a signed list of package files with their checksums. A release key signs the list, and a root key that is kept offline signs the list of release keys, so a stolen release key can be replaced. `outweir update` refuses a list or package that was altered, a list that has expired, one older than a list this machine has already seen, and any version that isn't newer than the one installed. A release can go out in stages, to a share of machines first; `--now` skips that wait. The root key of official releases is built in, and `keys` names others to trust, for people who publish their own builds. `outweir release` makes keys and signs releases. There is no apt or dnf repository yet.
 
 `outweir-packages.timer` checks lockfiles and system packages once a day. System packages are checked on Debian, Ubuntu, Fedora, RHEL, AlmaLinux and Rocky Linux. Fedora isn't in the public lists, so its own list of updates is used. The lists are downloaded and matched on the machine, so package names aren't sent anywhere.
@@ -90,7 +92,7 @@ cd app && OUTWEIR_SOCKET=/tmp/outweir.sock cargo run
 
 ## Development
 
-`./dev.sh sh tests/run.sh` runs everything in Docker. `tests/repo.sh` checks signed package repositories with a throwaway key, and `tests/update.sh` does the same for `outweir update`. `tests/distros.sh` repeats the attack tests on real distro kernels and runs the installed services and the desktop app.
+`./dev.sh sh tests/run.sh` runs everything in Docker, including `cargo deny check` on the agent's dependencies. `tests/reproducible.sh` builds the packages twice and compares them. `tests/repo.sh` checks signed package repositories with a throwaway key, and `tests/update.sh` does the same for `outweir update`. `tests/distros.sh` repeats the attack tests on real distro kernels and runs the installed services and the desktop app.
 
 ## Licence
 
