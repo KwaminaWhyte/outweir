@@ -944,6 +944,48 @@ check("suggest: a place that secrets went to is off", "part of incident" in r.st
 r = subprocess.run([f"{BIN}/outweird", "check", "--config", f"{T}/suggested.toml"], capture_output=True, text=True)
 check("suggest: the output is a valid config", r.returncode == 0, r.stderr)
 
+# ---------- refused reads ----------
+LOCKED = f"{T}/locked/token"
+os.makedirs(f"{T}/locked")
+open(LOCKED, "w").write("token = LOCKED-FAKE-VALUE\n")
+os.link(LOCKED, f"{T}/locked-link")
+REFUSE = f"""
+[[watch]]
+path = "{T}/locked/*"
+readers = ["{T}/trusted-cat"]
+refuse = true
+"""
+
+
+def kept(name, body):
+    """With BPF LSM the open fails. Without it the program is ended before the open returns."""
+    r = run(body)
+    stopped = "PermissionError" in r.stderr if LSM == "on" else r.returncode == -9
+    check(name, stopped and "LOCKED-FAKE" not in r.stdout, f"exit {r.returncode} {r.stdout[-80:]} {r.stderr[-200:]}")
+
+
+start("guard", REFUSE)
+kept("refuse: a program that isn't a reader can't open the file", f"print(open('{LOCKED}').read())")
+told = lambda: [i for i in incidents() if i["title"] == "A program was refused a secret file"]
+check("refuse: it is reported, with the program and the file", until(lambda: any(i["severity"] == "warning" and i["blocked"] >= 1 and LOCKED in i["advice"][0] and "python" in i["programs"][0] for i in told())), incidents())
+kept("refuse: nor through a hard link", f"print(open('{T}/locked-link').read())")
+kept("refuse: nor opened for both reading and writing", f"print(os.read(os.open('{LOCKED}',os.O_RDWR),99))")
+kept("refuse: nor by reopening a handle that was opened without reading", f"fd=os.open('{LOCKED}',os.O_PATH)\nprint(open('/proc/self/fd/%d'%fd).read())")
+r = sh(f"{T}/trusted-cat {LOCKED}", check=False)
+check("refuse: a reader still reads it", "LOCKED-FAKE" in r.stdout, r.stderr[-200:])
+r = run(f"os.close(os.open('{LOCKED}',os.O_WRONLY|os.O_APPEND))\nprint('opened')")
+check("refuse: opening only to write is allowed, so a login can be renewed", "opened" in r.stdout, f"exit {r.returncode} {r.stderr[-200:]}")
+if LSM == "on":
+    arrives("refuse: a refused program holds nothing, so it isn't marked", BAD, f"try: open('{LOCKED}')\nexcept OSError: pass\n" + send(BAD))
+else:
+    check("refuse: status says programs are ended, not refused", any("ended instead" in p for p in ask("status")["status"]["problems"]))
+open(f"{T}/new-token", "w").write("token = LOCKED-FAKE-VALUE-2\n")
+os.replace(f"{T}/new-token", LOCKED)
+kept("refuse: nor just after the file was replaced", f"print(open('{LOCKED}').read())")
+start("learn", REFUSE)
+r = run(f"print(open('{LOCKED}').read())")
+check("refuse: learn mode refuses nothing", "LOCKED-FAKE" in r.stdout, f"exit {r.returncode} {r.stderr[-200:]}")
+
 # ---------- try ----------
 def trial():
     """As someone at a terminal would run it, inside the watched group."""

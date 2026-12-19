@@ -44,17 +44,46 @@ SEC("fentry/security_file_open") int BPF_PROG(on_file_open, struct file *file)
         exe_id(&r.exe);
         if (bpf_map_lookup_elem(&READERS, &r))
             return 0;
+        struct settings *s = settings();
+        // Opening only to write shows nothing, so the tool that renews a login still can.
+        int refuse = w->refuse && s && s->mode != LEARN && file->f_mode & FMODE_READ;
+        if (refuse && has_lsm) {
+            // Refused before it has the file, so it holds no secret and isn't marked.
+            __u32 tid = (__u32)bpf_get_current_pid_tgid();
+            bpf_map_update_elem(&REFUSED, &tid, &id, BPF_ANY);
+            emit(SECRET_READ, 1, 0, taint, w->file, 0, 0);
+            return 0;
+        }
         struct taint t = { .id = taint ? taint : now };
         bpf_map_update_elem(&TAINTED, &pid, &t, BPF_ANY);
-        emit(SECRET_READ, 0, 0, t.id, w->file, 0, 0);
+        emit(SECRET_READ, refuse, 0, t.id, w->file, 0, 0);
         if (!taint)
             share(pid, t.id);
+        // Without BPF LSM the open can't be refused, so end the process before it returns from the call.
+        // It stays marked, in case a read and a send were queued along with the open.
+        if (refuse)
+            bpf_send_signal(SIGKILL);
         return 0;
     }
     struct copy *c = taint ? 0 : bpf_map_lookup_elem(&COPIES, &id);
     if (c && now - c->ns < COPY_WINDOW)
         mark(pid, c->taint);
     return 0;
+}
+
+// Runs after `on_file_open`, which chose. Another security module may have refused in between, so the
+// note can be about an earlier file: it counts only for the file it names.
+SEC("lsm/file_open") int BPF_PROG(on_open_lsm, struct file *file, int ret)
+{
+    __u32 tid = (__u32)bpf_get_current_pid_tgid();
+    struct file_id *noted = bpf_map_lookup_elem(&REFUSED, &tid);
+    if (!noted)
+        return ret;
+    struct file_id id = {};
+    file_id(file, &id);
+    int same = noted->ino == id.ino && noted->dev == id.dev;
+    bpf_map_delete_elem(&REFUSED, &tid);
+    return same ? -EPERM : ret;
 }
 
 // A marked process writing a regular file or a pipe marks it for ten minutes.

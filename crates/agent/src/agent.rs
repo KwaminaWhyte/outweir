@@ -244,6 +244,7 @@ impl Agent {
                 path: self.paths.state.join(TRY_SECRET).display().to_string(),
                 readers: vec![],
                 decoy: false,
+                refuse: false,
             });
             with_try = more;
             config = &with_try;
@@ -255,6 +256,9 @@ impl Agent {
         }
         if !self.sensor.lsm {
             problems.push("BPF LSM is off, so refused packet sockets end the program, and refused sends stall instead of failing".into());
+            if self.active.config.watch.iter().any(|w| w.refuse) {
+                problems.push("BPF LSM is off, so a program refused a secret file is ended instead of getting an error".into());
+            }
         }
         if !self.sensor.waits && self.active.config.rule.iter().any(|r| r.to.host.is_some()) {
             problems.push(

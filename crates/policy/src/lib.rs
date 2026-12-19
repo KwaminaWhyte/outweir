@@ -109,6 +109,9 @@ pub struct Watch {
     /// A fake secret. Any read is an incident.
     #[serde(default)]
     pub decoy: bool,
+    /// Only `readers` may open the file for reading. Everything else is refused, and reported.
+    #[serde(default)]
+    pub refuse: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -302,6 +305,12 @@ impl Config {
         for w in &self.watch {
             glob::Pattern::new(&w.path).with_context(|| format!("watch `{}`", w.path))?;
             ensure!(w.path.starts_with('/'), "watch `{}` must be an absolute path", w.path);
+            ensure!(
+                !w.refuse || !w.readers.is_empty(),
+                "watch `{}` has `refuse` but no `readers`, so nothing could read it",
+                w.path
+            );
+            ensure!(!w.refuse || !w.decoy, "watch `{}` can't be both `decoy` and `refuse`", w.path);
             for reader in &w.readers {
                 ensure!(reader.is_absolute(), "reader `{}` must be an absolute path", reader.display());
                 ensure!(
@@ -456,6 +465,15 @@ mod tests {
         assert!(!host_covers("*.github.com", "github.com") && !host_covers("*.github.com", "evilgithub.com"));
         assert!(!host_covers("*.github.com", "github.com.evil.example") && !host_covers("api.github.com", "x.api.github.com"));
         assert!(host_covers("api.github.com", "API.github.com"));
+    }
+
+    #[test]
+    fn a_watch_can_refuse_everyone_but_its_readers() {
+        let watch = |more: &str| Config::parse(&format!("mode = \"guard\"\n[[watch]]\npath = \"/a\"\nrefuse = true\n{more}"));
+        assert!(watch("readers = [\"/usr/bin/gh\"]").unwrap().watch[0].refuse);
+        assert!(watch("").is_err());
+        assert!(watch("readers = [\"/usr/bin/gh\"]\ndecoy = true").is_err());
+        assert!(!Config::parse("mode = \"guard\"\n[[watch]]\npath = \"/a\"").unwrap().watch[0].refuse);
     }
 
     #[test]

@@ -17,6 +17,7 @@ enum Key {
     Blocked(String, String),
     Tunnel(String, String),
     Upload(String, String, u64),
+    Refused(String, String),
 }
 
 #[derive(Default)]
@@ -167,7 +168,32 @@ impl Engine {
         })
     }
 
+    /// A program that isn't one of a file's readers tried to open it, where the watch refuses that.
+    fn on_refused(&mut self, e: &Event, now: u64, path: &str) -> Change {
+        let key = Key::Refused(e.program.clone(), path.into());
+        let mut change = self.warn(
+            key.clone(),
+            'r',
+            "A program was refused a secret file",
+            &format!(
+                "{path}: only this file's `readers` may open it. If this program should, add it to them. If not, find out what started it."
+            ),
+            e,
+            now,
+        );
+        if let Some(i) = self.open.get_mut(&key) {
+            i.blocked += 1;
+            change.incident = i.clone();
+        }
+        change
+    }
+
     fn on_read(&mut self, e: &Event, now: u64, file: impl Fn(u32) -> Option<SecretFile>) -> Option<Change> {
+        // Refused before it was marked, so there is no read to remember.
+        if e.denied && e.taint == 0 {
+            let path = file(e.file)?.path;
+            return Some(self.on_refused(e, now, &path));
+        }
         while self.reads.len() >= MAX_OPEN && !self.reads.contains_key(&e.taint) {
             self.reads.pop_first();
         }
@@ -178,6 +204,10 @@ impl Engine {
         let decoy = found.decoy;
         if r.files.len() < MAX_LIST && !r.files.iter().any(|f| f.path == found.path) {
             r.files.push(found.clone());
+        }
+        // Without BPF LSM the program was ended as it opened the file. It stays marked, so the read is kept too.
+        if e.denied {
+            return Some(self.on_refused(e, now, &found.path));
         }
         if let Some(i) = self.open.get_mut(&Key::Theft(e.taint)) {
             if !i.files.contains(&found) && i.files.len() < MAX_LIST {
@@ -357,6 +387,23 @@ mod tests {
                 decoy,
             })
         }
+    }
+
+    #[test]
+    fn a_refused_read_is_one_warning_for_each_program_and_file() {
+        let mut g = Engine::default();
+        let mut e = event(Kind::SecretRead, 0, true, 0);
+        let c = g.on_event(&e, 1, secret(false)).unwrap();
+        assert!(c.alert);
+        assert_eq!((c.incident.severity, c.incident.blocked), (Severity::Warning, 1));
+        assert!(c.incident.files.is_empty() && c.incident.advice[0].starts_with("/root/.aws/credentials: "));
+        let c = g.on_event(&e, 2, secret(false)).unwrap();
+        assert_eq!((c.alert, c.incident.blocked), (false, 2));
+        // Ended instead of refused: it was marked, so what it does next still counts as theft.
+        e.taint = 5;
+        assert_eq!(g.on_event(&e, 3, secret(false)).unwrap().incident.blocked, 3);
+        let c = g.on_event(&event(Kind::Connect, 5, true, 0), 4, secret(false)).unwrap();
+        assert_eq!((c.incident.severity, c.incident.files.len()), (Severity::Critical, 1));
     }
 
     #[test]

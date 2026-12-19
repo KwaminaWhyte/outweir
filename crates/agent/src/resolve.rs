@@ -357,6 +357,7 @@ impl Resolver {
                     id,
                     file,
                     group,
+                    refuse: w.refuse,
                 });
             }
         }

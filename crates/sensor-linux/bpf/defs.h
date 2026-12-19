@@ -79,7 +79,8 @@ struct channel { __u64 taint, ns, cgroup; __u32 session, lasting; };
 // What a process with too many mappings to list may have written, for its whole session or service.
 struct wide { __u64 taint, ns, cgroup; __u32 session, writer, reach, pad; };
 struct shared { __u64 seen; __u32 used; __u32 flags; struct file_id file[SLOTS]; };
-struct watch { __u32 file; __u32 group; };
+// `refuse` is 1 when only the watch's readers may open the file for reading.
+struct watch { __u32 file; __u32 group; __u32 refuse; };
 struct reader { struct file_id exe; __u64 group; };
 struct outbound { __u64 bytes; __u64 reported; __u32 approved; __u32 told; };
 struct proc_info { char exe[TEXT_LEN]; char args[TEXT_LEN]; };
@@ -145,6 +146,10 @@ MAP(DNS_STOP, BPF_MAP_TYPE_LRU_HASH, 1024, __u64, __u8);
 MAP(ANSWERED, BPF_MAP_TYPE_LRU_HASH, 8192, __u32, __u64);
 // Set when the program is loaded: kernels before 5.17 have no `bpf_loop`, so there a refusal can't wait.
 const volatile __u32 can_wait = 0;
+// The file each thread is about to be refused, told by the hook that sees an open to the one that can refuse it.
+MAP(REFUSED, BPF_MAP_TYPE_LRU_HASH, 1024, __u32, struct file_id);
+// Set when the program is loaded: with BPF LSM an open can be refused, without it the program is ended.
+const volatile __u32 has_lsm = 0;
 MAP(LOST, BPF_MAP_TYPE_ARRAY, 3, __u32, __u64);
 MAP(BUDGET, BPF_MAP_TYPE_LRU_HASH, 8192, struct budget_key, struct budget);
 MAP(SCRATCH, BPF_MAP_TYPE_PERCPU_ARRAY, 2, __u32, char[PATH_LEN]);

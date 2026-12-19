@@ -85,6 +85,10 @@ path = "/home/*/.npmrc"
 # Logins that developer tools keep on disk, which malicious packages look for. The tool each belongs to may read it
 # without being marked. A reader is trusted fully: one that prints the secret when asked, as `gh auth token` does,
 # gives it to whoever asks. Remove the `readers` line to have every read marked.
+#
+# Add `refuse = true` to a watch that has `readers`, and nothing else can open the file for reading: other programs
+# get "Operation not permitted" and a warning is recorded. Opening only to write stays allowed. Use it where one known
+# tool reads the file. Not in Learn mode, which refuses nothing. Without BPF LSM the program is ended instead.
 [[watch]]
 path = "/root/.config/gh/hosts.yml"
 readers = ["/usr/bin/gh"]

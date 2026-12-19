@@ -69,6 +69,8 @@ pub struct WatchedFile {
     pub id: Option<FileId>,
     pub file: u32,
     pub group: u32,
+    /// Only the watch's readers may open it for reading.
+    pub refuse: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -122,7 +124,7 @@ pub struct Sensor {
     uploads: Option<StdMap<RawFlow, u64>>,
     settings: RawSettings,
     links: PathBuf,
-    /// False when packet sockets can only be stopped by ending the process.
+    /// False when packet sockets and refused reads can only be stopped by ending the process.
     pub lsm: bool,
     /// False when this kernel has no hook for `splice`, which can then carry secrets between programs unseen.
     pub splice: bool,
@@ -175,12 +177,14 @@ impl Sensor {
         fs::create_dir_all(&links)?;
         // `bpf_loop` came with 5.17. Without it a refused connection can't wait for the agent to hear a name's answer.
         let can_wait = u32::from(aya::util::KernelVersion::current().is_ok_and(|v| v >= aya::util::KernelVersion::new(5, 17, 0)));
+        let lsm = use_lsm && fs::read_to_string("/sys/kernel/security/lsm").is_ok_and(|l| l.trim().split(',').any(|m| m == "bpf"));
+        let has_lsm = u32::from(lsm);
         let mut bpf = EbpfLoader::new()
             .override_global("can_wait", &can_wait, true)
+            .override_global("has_lsm", &has_lsm, true)
             .default_map_pin_directory(&maps)
             .load(aya::include_bytes_aligned!(concat!(env!("OUT_DIR"), "/outweir.bpf.o")))
             .context("this kernel refused the Outweir program")?;
-        let lsm = use_lsm && fs::read_to_string("/sys/kernel/security/lsm").is_ok_and(|l| l.trim().split(',').any(|m| m == "bpf"));
         let urgent = RingBuf::try_from(bpf.take_map("URGENT").context("URGENT")?)?;
         let routine = RingBuf::try_from(bpf.take_map("ROUTINE").context("ROUTINE")?)?;
         let dns = RingBuf::try_from(bpf.take_map("DNS").context("DNS")?)?;
@@ -265,7 +269,11 @@ impl Sensor {
             self.fentry("on_send_drop", "security_socket_sendmsg", &btf)?;
             return self.fentry("on_packet_kill", "security_socket_create", &btf);
         }
-        for (name, hook) in [("on_send_lsm", "socket_sendmsg"), ("on_packet_lsm", "socket_create")] {
+        for (name, hook) in [
+            ("on_send_lsm", "socket_sendmsg"),
+            ("on_packet_lsm", "socket_create"),
+            ("on_open_lsm", "file_open"),
+        ] {
             let p: &mut Lsm = self.bpf.program_mut(name).context(name)?.try_into()?;
             p.load(hook, &btf).with_context(|| format!("loading {name}"))?;
             let id = p.attach()?;
@@ -350,6 +358,7 @@ impl Sensor {
             let value = RawWatch {
                 file: w.file,
                 group: w.group,
+                refuse: u32::from(w.refuse),
             };
             by_path.insert(fixed_path(&w.path)?, value);
             if let Some(id) = w.id {

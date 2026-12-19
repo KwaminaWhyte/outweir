@@ -35,6 +35,7 @@ shared!(
     struct RawWatch {
         file: u32,
         group: u32,
+        refuse: u32,
     }
 );
 shared!(
