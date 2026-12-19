@@ -67,12 +67,12 @@ open(f"{T}/decoy", "w").write("password = FAKE\n")
 os.link(SECRET, f"{T}/hardlink")
 shutil.copy("/bin/cat", f"{T}/trusted-cat")
 shutil.copy(os.path.realpath(sys.executable), f"{T}/api")
-for f, v in (("hook.key", "0123456789abcdef-test"), ("smtp.pw", "x"), ("sms.token", "made-up")):  # gitleaks:allow, made-up test key
+for f, v in (("hook.key", "0123456789abcdef-test"), ("smtp.pw", "x"), ("sms.token", "made-up"), ("chat.url", "http://127.0.0.1:8088/chat/made-up-topic")):  # gitleaks:allow, made-up test key
     open(f"{T}/{f}", "w").write(v)
     os.chmod(f"{T}/{f}", 0o600)
 
 # ---------- alert receivers ----------
-hooks, mails, texts = [], [], []
+hooks, mails, texts, chats = [], [], [], []
 
 
 class Hook(http.server.BaseHTTPRequestHandler):
@@ -82,6 +82,10 @@ class Hook(http.server.BaseHTTPRequestHandler):
             login = base64.b64decode(self.headers["Authorization"].removeprefix("Basic ")).decode()
             texts.append((self.path, login, dict(urllib.parse.parse_qsl(body.decode()))))
             self.send_response(201)
+            return self.end_headers()
+        if self.path.startswith("/chat/"):
+            chats.append((self.path, self.headers.get("Title"), self.headers.get("Priority"), body.decode()))
+            self.send_response(200)
             return self.end_headers()
         want = hmac.new(b"0123456789abcdef-test", self.headers["X-Outweir-Time"].encode() + b"." + body, hashlib.sha256).hexdigest()
         hooks.append((hmac.compare_digest(want, self.headers["X-Outweir-Signature"]), json.loads(body)))
@@ -142,6 +146,9 @@ ALERTS = f"""
 [alerts.webhook]
 url = "http://127.0.0.1:8088/hook"
 secret_file = "{T}/hook.key"
+[alerts.chat]
+kind = "ntfy"
+url_file = "{T}/chat.url"
 [alerts.email]
 host = "127.0.0.1"
 port = 2525
@@ -257,11 +264,13 @@ i = next(x for x in incidents() if x["severity"] == "critical")
 check("incident: names the file and its keys, never values", i["files"][0]["path"] == SECRET and "aws_secret_access_key" in i["files"][0]["keys"] and "FAKE-VALUE" not in json.dumps(i), i)
 check("alert: email arrives", until(lambda: len(mails) > 0))
 check("alert: webhook outage is visible", until(lambda: ask("status")["status"]["unsent_alerts"] > 0 and ask("status")["status"]["alert_error"]))
+check("alert: an outage never shows the chat address", "made-up-topic" not in json.dumps(ask("status")) + open(f"{T}/agent.log").read())
 srv = http.server.ThreadingHTTPServer(("127.0.0.1", 8088), Hook)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 check("alert: webhook is retried and correctly signed", until(lambda: hooks and hooks[0][0], 20))
 check("alert: a critical incident is texted", until(lambda: texts) and texts[0][:2] == ("/2010-04-01/Accounts/AC1/Messages.json", "AC1:made-up") and texts[0][2]["To"] == "+15550100123" and "critical" in texts[0][2]["Body"], texts)
-check("alert: no file path or key name leaves the machine", hooks and mails and not any(w in json.dumps([hooks, texts]) + "".join(mails) for w in ("credentials", "aws_secret", "FAKE")))
+check("alert: a chat message arrives, marked urgent", until(lambda: chats) and chats[0][0] == "/chat/made-up-topic" and chats[0][2] == "urgent" and "outweir show" in chats[0][3], chats)
+check("alert: no file path or key name leaves the machine", hooks and mails and chats and not any(w in json.dumps([hooks, texts, chats]) + "".join(mails) for w in ("credentials", "aws_secret", "FAKE")))
 nothing_leaves("guard: connect first, then read the secret", f"s=socket.create_connection(('{OUT}',{BAD}),2)\n" + READ + "s.sendall(b'x'*100); time.sleep(.3)")
 r = run(f"s=socket.create_connection(('{OUT}',{BAD}),2)\n" + READ + "s.sendall(b'x'*100)")
 check("guard: that send fails at once, nothing stays queued", "PermissionError" in r.stderr or LSM == "off", r.stderr[-200:])

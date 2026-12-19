@@ -12,7 +12,7 @@ use lettre::{
     },
 };
 use outweir_model::{Incident, Severity};
-use outweir_policy::{Alerts, Email, Sms, Tls, Webhook};
+use outweir_policy::{Alerts, Chat, ChatKind, Email, Sms, Tls, Webhook, private};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
@@ -66,6 +66,7 @@ pub fn channels(a: &Alerts, severity: Severity) -> Vec<&'static str> {
     [
         ("webhook", usual && a.webhook.is_some()),
         ("email", usual && a.email.is_some()),
+        ("chat", usual && a.chat.is_some()),
         (SMS, a.sms.as_ref().is_some_and(|s| severity >= s.min_severity)),
     ]
     .into_iter()
@@ -77,6 +78,7 @@ pub fn send(config: &Alerts, channel: &str, alert: &Alert) -> Result<()> {
     match channel {
         "webhook" => webhook(config.webhook.as_ref().context("the webhook was removed from the config")?, alert),
         "email" => email(config.email.as_ref().context("email was removed from the config")?, alert),
+        "chat" => chat(config.chat.as_ref().context("chat was removed from the config")?, alert),
         SMS => sms(config.sms.as_ref().context("sms was removed from the config")?, alert),
         other => bail!("unknown channel {other}"),
     }
@@ -142,6 +144,54 @@ fn email(e: &Email, alert: &Alert) -> Result<()> {
         t = t.credentials(Credentials::new(user.clone(), secret(file)?));
     }
     t.build().send(&m.body(alert.text())?)?;
+    Ok(())
+}
+
+/// What each service expects. Names in an alert come from the attacker's program, so nothing in them may call
+/// a whole channel or become a link.
+fn chat_body(kind: ChatKind, alert: &Alert) -> String {
+    let text = alert.text();
+    match kind {
+        ChatKind::Slack => {
+            let safe = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+            serde_json::json!({ "text": safe }).to_string()
+        }
+        ChatKind::Discord => {
+            let short: String = text.chars().take(1900).collect();
+            serde_json::json!({ "content": short, "allowed_mentions": { "parse": [] } }).to_string()
+        }
+        ChatKind::Ntfy => text,
+    }
+}
+
+fn chat(c: &Chat, alert: &Alert) -> Result<()> {
+    let url = secret(&c.url_file)?;
+    ensure!(private(&url), "the address in {} must use https", c.url_file.display());
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(10)))
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .build()
+        .new_agent();
+    let mut request = agent.post(&url);
+    if c.kind == ChatKind::Ntfy {
+        let machine: String = alert.machine.chars().filter(|c| c.is_ascii_graphic()).take(60).collect();
+        let urgent = alert.severity == Severity::Critical;
+        request = request
+            .header("Title", format!("Outweir on {machine}"))
+            .header("Priority", if urgent { "urgent" } else { "default" })
+            .header("Tags", if urgent { "rotating_light" } else { "warning" });
+        if let Some(file) = &c.token_file {
+            request = request.header("Authorization", format!("Bearer {}", secret(file)?));
+        }
+    } else {
+        request = request.header("Content-Type", "application/json");
+    }
+    // The address is a password, and an error may quote it.
+    let reply = request
+        .send(chat_body(c.kind, alert))
+        .map_err(|e| anyhow::anyhow!("the chat service: {}", e.to_string().replace(&url, "its address")))?;
+    ensure!(reply.status().is_success(), "the chat service answered {}", reply.status());
     Ok(())
 }
 
@@ -225,6 +275,21 @@ mod tests {
             "Outweir critical on web1: A known malicious package is installed. Last text for 24 hours."
         );
         assert!(short(&alert(&"é.long ".repeat(50))).len() <= 160);
+    }
+
+    #[test]
+    fn a_chat_message_cannot_call_everyone_or_hide_a_link() {
+        let mut a = alert("Read a secret");
+        a.program = "/tmp/<!channel> @everyone <https://evil.example|click>".into();
+        let slack: serde_json::Value = serde_json::from_str(&chat_body(ChatKind::Slack, &a)).unwrap();
+        let text = slack["text"].as_str().unwrap();
+        assert!(!text.contains('<') && text.contains("&lt;!channel&gt;"), "{text}");
+        let discord: serde_json::Value = serde_json::from_str(&chat_body(ChatKind::Discord, &a)).unwrap();
+        assert_eq!(discord["allowed_mentions"]["parse"].as_array().map(Vec::len), Some(0));
+        a.program = "é".repeat(5000);
+        let long: serde_json::Value = serde_json::from_str(&chat_body(ChatKind::Discord, &a)).unwrap();
+        assert!(long["content"].as_str().unwrap().chars().count() <= 2000);
+        assert!(chat_body(ChatKind::Ntfy, &alert("x")).contains("outweir show x"));
     }
 
     #[test]

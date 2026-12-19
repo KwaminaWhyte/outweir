@@ -136,6 +136,26 @@ pub struct Alerts {
     pub webhook: Option<Webhook>,
     pub email: Option<Email>,
     pub sms: Option<Sms>,
+    pub chat: Option<Chat>,
+}
+
+/// A message to Slack, Discord or an ntfy topic.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Chat {
+    pub kind: ChatKind,
+    /// Holds the address to post to. Anyone who knows it can post there, so it is kept like a password.
+    pub url_file: PathBuf,
+    /// For an ntfy topic that needs a login.
+    pub token_file: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatKind {
+    Slack,
+    Discord,
+    Ntfy,
 }
 
 /// Texts through the user's own Twilio account, or a service that copies Twilio's API.
@@ -242,7 +262,8 @@ pub fn parse_net(s: &str) -> Result<(IpAddr, u8)> {
 }
 
 /// True if nobody on the network can read what is sent to this address.
-fn private(url: &str) -> bool {
+/// True for https, and for plain http to this machine.
+pub fn private(url: &str) -> bool {
     let host = url.strip_prefix("http://").map(|r| r.split(['/', '?']).next().unwrap_or(""));
     let host = host.map(|h| h.rsplit_once(':').map_or(h, |(h, _)| h));
     url.starts_with("https://") || host.is_some_and(local)
@@ -283,6 +304,13 @@ impl Config {
         }
         if let Some(w) = &self.alerts.webhook {
             ensure!(private(&w.url), "the webhook must use https");
+        }
+        if let Some(c) = &self.alerts.chat {
+            ensure!(c.url_file.is_absolute(), "`alerts.chat.url_file` must be an absolute path");
+            ensure!(
+                c.token_file.is_none() || c.kind == ChatKind::Ntfy,
+                "`alerts.chat.token_file` is only for ntfy"
+            );
         }
         if let Some(ai) = &self.ai {
             ensure!(
@@ -385,6 +413,16 @@ mod tests {
 
     fn rule(who: &str, to: &str) -> Result<Config> {
         Config::parse(&format!("mode = \"enforce\"\n[[rule]]\nname = \"t\"\nwho = {who}\nwhere = {to}"))
+    }
+
+    #[test]
+    fn chat_alerts_keep_their_address_in_a_file() {
+        let chat = |body: &str| Config::parse(&format!("mode = \"learn\"\n[alerts.chat]\n{body}"));
+        assert!(chat("kind = \"slack\"\nurl_file = \"/etc/outweir/chat.url\"").is_ok());
+        assert!(chat("kind = \"ntfy\"\nurl_file = \"/a\"\ntoken_file = \"/b\"").is_ok());
+        assert!(chat("kind = \"slack\"\nurl = \"https://hooks.slack.com/services/x\"").is_err());
+        assert!(chat("kind = \"discord\"\nurl_file = \"/a\"\ntoken_file = \"/b\"").is_err());
+        assert!(chat("kind = \"teams\"\nurl_file = \"/a\"").is_err());
     }
 
     #[test]

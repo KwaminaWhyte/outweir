@@ -46,6 +46,18 @@ outweird unload         # removes every hook
 
 Stopping the agent doesn't stop protection: the last rules stay active in the kernel until `outweird unload` or a reboot. Removing the package unloads them.
 
+### Alerts
+
+Incidents can go to email, a signed webhook, SMS through your own Twilio account, or a chat: Slack, Discord or an ntfy topic. The config file has an example of each. For a chat, the webhook or topic address goes in a file only root can read, because anyone who has it can post there:
+
+```toml
+[alerts.chat]
+kind = "ntfy"                         # or "slack", "discord"
+url_file = "/etc/outweir/chat.url"    # holds for example https://ntfy.sh/a-long-random-topic
+```
+
+An alert names the machine, the program and the destination. It never names the file or its keys. Run `outweir try` to see one arrive.
+
 ### Updates
 
 If Outweir came from a signed apt or dnf repository, the system's own updates cover it. Otherwise `outweir update` looks for a newer release at the address in the config and `outweir update --install` installs it. Nothing is fetched unless you run the command. To use this project's releases, add this to the config:

@@ -88,6 +88,11 @@ path = "/home/*/.npmrc"
 # url = "https://example.com/outweir"
 # secret_file = "/etc/outweir/webhook.key"
 
+# Slack, Discord or ntfy. Put the webhook or topic address in the file, readable by root only: it works like a password.
+# [alerts.chat]
+# kind = "slack"            # or "discord", "ntfy"
+# url_file = "/etc/outweir/chat.url"
+
 # [alerts.email]
 # host = "smtp.example.com"
 # port = 465
