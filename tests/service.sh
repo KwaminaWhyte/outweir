@@ -6,6 +6,10 @@ export DEBIAN_FRONTEND=noninteractive
 cd "$(dirname "$0")/.."
 if command -v apt-get >/dev/null; then
   apt-get install -y -qq ./dist/*.deb 2>&1 | tail -4
+elif command -v pacman >/dev/null; then
+  pacman -U --noconfirm ./dist/*.pkg.tar.zst
+elif command -v zypper >/dev/null; then
+  zypper --non-interactive --no-gpg-checks install ./dist/*.rpm
 else
   dnf install -y --nogpgcheck ./dist/*.rpm
 fi
@@ -29,11 +33,20 @@ outweir show "$id" | tee /tmp/incident
 grep -q 'flatmap-stream 0.1.1' /tmp/incident
 grep -q /home/ama/package-lock.json /tmp/incident
 # The system's own packages are checked too.
-journalctl -u outweir-packages --no-pager | grep -E 'Checked [0-9]+ system packages'
+# openSUSE and Arch have no public list that covers a whole release, so there the check says so and goes on.
+if command -v zypper >/dev/null || command -v pacman >/dev/null; then
+  journalctl -u outweir-packages --no-pager | grep -F 'system packages can be checked on'
+else
+  journalctl -u outweir-packages --no-pager | grep -E 'Checked [0-9]+ system packages'
+fi
 systemctl is-active outweir-packages.timer
 # Upgrading keeps the config and leaves the agent running.
 if command -v apt-get >/dev/null; then
   apt-get install -y -qq --reinstall ./dist/*.deb 2>&1 | tail -4
+elif command -v pacman >/dev/null; then
+  pacman -U --noconfirm ./dist/*.pkg.tar.zst
+elif command -v zypper >/dev/null; then
+  zypper --non-interactive --no-gpg-checks install --force ./dist/*.rpm
 else
   dnf reinstall -y --nogpgcheck ./dist/*.rpm
 fi
@@ -43,6 +56,10 @@ grep -q '^mode = "enforce"' /etc/outweir/outweir.toml
 if command -v apt-get >/dev/null; then
   apt-get purge -y -qq outweir 2>&1 | tail -4
   [ ! -e /etc/outweir ]
+elif command -v pacman >/dev/null; then
+  pacman -R --noconfirm outweir
+elif command -v zypper >/dev/null; then
+  zypper --non-interactive remove outweir
 else
   dnf remove -y outweir
 fi

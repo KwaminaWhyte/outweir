@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds packages for this machine's processor type. Docker must be running.
-#   packaging/linux/build.sh            the agent, as dist/*.deb and dist/*.rpm
+#   packaging/linux/build.sh            the agent, as dist/*.deb, dist/*.rpm and dist/*.pkg.tar.zst (Arch)
 #   packaging/linux/build.sh desktop    the desktop app, in dist/desktop/
 set -eu
 cd "$(dirname "$0")/../.."
@@ -21,7 +21,9 @@ else
 fi
 # The time of the last commit and a fixed machine name go into the packages, so building again gives the same files.
 stamp="$(git log -1 --format=%ct 2>/dev/null || echo 0)"
-for kind in deb rpm; do
+# Arch gets the agent only: the desktop app needs libraries under other names there.
+[ "$config" = nfpm.yaml ] && kinds="deb rpm archlinux" || kinds="deb rpm"
+for kind in $kinds; do
   docker run --rm --hostname outweir-build -v "$PWD":/src -w /src -e SOURCE_DATE_EPOCH="$stamp" \
     -e ARCH="$(cat target-linux/arch)" -e VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" \
     goreleaser/nfpm@sha256:e99e1949b642d2062086ad5d26e83259ff063ee5e05d7dfec2d031af6d3e9c61 \

@@ -96,7 +96,7 @@ Picked from what users of other outbound firewalls and CI egress tools ask for, 
 - [ ] An example config for a coding agent in a container: its model provider and package registries, and nothing else
 - [ ] A GitHub Action that runs Outweir on a CI runner in audit or block mode and prints what the job reached (closes T9 for runners you control; needs working Actions minutes to test)
 - [ ] Watch for writes to files that run code later: shell profiles, git hooks, and the settings of editors and coding agents, which this year's npm worms used to stay
-- [ ] Arch Linux package, and openSUSE in the distro tests
+- [x] Arch Linux package (agent only), and openSUSE Leap in the distro tests. The desktop app isn't packaged for either yet
 - [ ] Check installed system packages on openSUSE (its public list covers Leap only in part, so not yet)
 
 Looked at and left out: rules by country, and port-scan detection. Neither is about data leaving.

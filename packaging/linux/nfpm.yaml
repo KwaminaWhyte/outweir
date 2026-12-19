@@ -28,3 +28,9 @@ overrides:
   # The oldest C library the programs run with. build.sh checks it.
   deb: { depends: ["libc6 (>= 2.34)", systemd] }
   rpm: { depends: ["glibc >= 2.34", systemd] }
+  archlinux: { depends: ["glibc>=2.34", systemd] }
+# pacman runs other scripts for an upgrade, and passes versions where the others pass words.
+archlinux:
+  packager: Outweir contributors <noreply@github.com>
+  scripts:
+    postupgrade: packaging/linux/after-install.sh
