@@ -76,6 +76,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [x] Check installed system packages on Debian, Ubuntu, RHEL, AlmaLinux and Rocky Linux
 - [x] Check installed system packages on Fedora, from its own list of updates
 - [x] SMS through the user's own Twilio account, with a daily limit
+- [x] The packaged config also watches the logins of GitHub CLI, git, Docker, PyPI, Cargo, gcloud and `.netrc`
 - [x] Alerts to Slack, Discord or an ntfy topic, with the address kept in a root-only file
 - [x] Incident export
 - [x] Signed updates: `outweir update` checks a release against an offline root key and refuses altered, expired, replayed and older ones (`tests/update.sh`, with throwaway keys)

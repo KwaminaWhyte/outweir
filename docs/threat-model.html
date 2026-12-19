@@ -73,7 +73,8 @@ svg{width:100%;height:auto;display:block}svg text{font:14px system-ui,sans-serif
 <tr><td>T8</td><td>Domain hidden by encrypted DNS, shared CDN or direct IP</td><td>Fall back to IP rules; mark domain as unverified</td><td>Sites on a shared CDN IP can be indistinguishable</td><td><span class="t w">Partial</span></td></tr>
 <tr><td>T9</td><td>Secrets stolen from hosted CI</td><td>None. The agent isn't on that runner.</td><td>Full exposure</td><td><span class="t b">None</span></td></tr>
 <tr><td>T10</td><td>Stolen token used from the attacker's computer</td><td>Rotation checklist after a local incident</td><td>Use of the token is invisible to us</td><td><span class="t b">None</span></td></tr>
-<tr><td>T11</td><td>USB drive, AirDrop, screenshots or photos</td><td>None in v1</td><td>Full exposure</td><td><span class="t b">None</span></td></tr></table></div>
+<tr><td>T11</td><td>USB drive, AirDrop, screenshots or photos</td><td>None in v1</td><td>Full exposure</td><td><span class="t b">None</span></td></tr>
+<tr><td>T12</td><td>A trusted reader of a secret is asked to hand it over, as <code>gh auth token</code> does</td><td>Interpreters can't be readers; each watch lists its own readers, and none is the default</td><td>A reader that prints or uploads on request passes the secret on unmarked</td><td><span class="t w">Partial</span></td></tr></table></div>
 
 <h2 id="self">Attacks on Outweir</h2>
 <div class="tw"><table><tr><th>ID</th><th>Threat</th><th>Required control</th></tr>

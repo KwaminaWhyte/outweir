@@ -924,10 +924,12 @@ def tests():
     return [i for i in incidents() if i["title"].startswith("Test: ")]
 
 
-start("guard")
+start("guard", ALERTS)
 before = ask("status")["status"]["watched_files"]
+said = len(chats)
 r = trial()
 made = tests()
+check("try: an alert is sent, so the channels can be checked too", until(lambda: len(chats) > said) and "Test: " in chats[-1][3], chats[-1:])
 check("try: the connection is refused and shown as a test", r.returncode == 0 and "refused the connection" in r.stdout and len(made) == 1 and made[0]["blocked"] >= 1 and made[0]["severity"] == "warning", r.stdout + r.stderr + json.dumps(made))
 check("try: nothing is said to need replacing", made and all("nothing to replace" in a for a in made[0]["advice"]), made)
 check("try: the made-up secret is watched only for the test", ask("status")["status"]["watched_files"] == before + 1 and "FAKE" not in r.stdout, ask("status"))

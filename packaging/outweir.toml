@@ -71,7 +71,61 @@ path = "/root/.kube/config"
 path = "/home/*/.kube/config"
 
 [[watch]]
+path = "/root/.npmrc"
+
+[[watch]]
 path = "/home/*/.npmrc"
+
+# Logins that developer tools keep on disk, which malicious packages look for. The tool each belongs to may read it
+# without being marked. A reader is trusted fully: one that prints the secret when asked, as `gh auth token` does,
+# gives it to whoever asks. Remove the `readers` line to have every read marked.
+[[watch]]
+path = "/root/.config/gh/hosts.yml"
+readers = ["/usr/bin/gh"]
+
+[[watch]]
+path = "/home/*/.config/gh/hosts.yml"
+readers = ["/usr/bin/gh"]
+
+[[watch]]
+path = "/root/.git-credentials"
+readers = ["/usr/bin/git", "/usr/lib/git-core/git", "/usr/lib/git-core/git-credential-store", "/usr/libexec/git-core/git", "/usr/libexec/git-core/git-credential-store"]
+
+[[watch]]
+path = "/home/*/.git-credentials"
+readers = ["/usr/bin/git", "/usr/lib/git-core/git", "/usr/lib/git-core/git-credential-store", "/usr/libexec/git-core/git", "/usr/libexec/git-core/git-credential-store"]
+
+[[watch]]
+path = "/root/.docker/config.json"
+readers = ["/usr/bin/docker"]
+
+[[watch]]
+path = "/home/*/.docker/config.json"
+readers = ["/usr/bin/docker"]
+
+[[watch]]
+path = "/root/.netrc"
+
+[[watch]]
+path = "/home/*/.netrc"
+
+[[watch]]
+path = "/root/.pypirc"
+
+[[watch]]
+path = "/home/*/.pypirc"
+
+[[watch]]
+path = "/root/.cargo/credentials.toml"
+
+[[watch]]
+path = "/home/*/.cargo/credentials.toml"
+
+[[watch]]
+path = "/root/.config/gcloud/application_default_credentials.json"
+
+[[watch]]
+path = "/home/*/.config/gcloud/application_default_credentials.json"
 
 # Optional AI help for `outweir explain` and `outweir suggest --ai`. You see what is sent first.
 # Secret values and file contents are never sent. A model on this machine keeps everything local:
