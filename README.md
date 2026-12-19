@@ -1,22 +1,59 @@
 # Outweir
 
-Open source native app and agent that control outbound traffic per program, alert on suspected data theft, and report what was probably exposed. Planned for macOS, Windows and Linux.
+**Stops programs on your Linux machine from sending your secrets out, and tells you which keys to replace when one tries.**
 
-Outweir was called Sluice until December 2026.
+A firewall can't stop a bad npm or PyPI package that reads your cloud keys and posts them somewhere, because your machine is allowed to talk to the internet. Scanners miss packages nobody has reported yet. Outweir watches which programs read your secret files, and once a program has read one, blocks what it sends to any place you haven't approved.
 
-Status: the Linux agent and the desktop app work in tests but are early. Don't rely on it yet, and don't install it on a production server.
+![A blocked theft and its report in the terminal](docs/images/blocked.png)
+
+Open source, written in Rust, with eBPF hooks in the kernel. No account, no cloud service, no telemetry: the agent sends nothing anywhere unless you set up alerts.
+
+## What it does
+
+- **Blocks the send, not only the install.** A program that read a secret can't send to a destination without a rule. The secret is followed through child processes, pipes, copied files, local sockets and shared memory.
+- **Says what to do next.** Each incident names the program, the package it came from (npm, Python, Ruby, Rust), where it tried to send, and which keys to replace. Never the values.
+- **Watches the files thieves look for, from the first start:** SSH keys, AWS, kube and gcloud credentials, and the logins of npm, GitHub CLI, git, Docker, PyPI and Cargo. Add your own, or plant decoys.
+- **Outbound rules per program, service, container or pod.** By address or by name, for Docker, Podman and Kubernetes.
+- **Safe to try.** It starts in Learn mode, which blocks nothing, and suggests rules from what it saw. Every change undoes itself after 5 minutes unless you confirm it.
+- **Alerts where you already look:** Slack, Discord, ntfy, email, a signed webhook or SMS.
+- **Checks what is installed.** Lockfiles and system packages against the public lists of malicious and vulnerable packages, matched on your machine.
+- **Catches the quiet ways out too:** DNS tunnelling, and programs that suddenly send far more than usual.
+- **A native desktop app** for your servers, over your own SSH access. No web dashboard to expose.
+
+![The desktop app's overview of one server](docs/images/app.png)
+
+## See it block something in a minute
+
+```sh
+sudo apt install ./outweir_*.deb        # or: sudo dnf install ./outweir-*.rpm, from the releases page
+sudo systemctl enable --now outweird
+sudo outweir mode guard --now
+sudo outweir try                        # reads a made-up secret, then tries to send: refused, with a report
+```
+
+`outweir try` touches none of your real secrets and connects to an address that nothing answers.
+
+## Is it ready?
+
+It is an early alpha. The Linux agent and the desktop app pass their tests, which run real theft attempts against real kernels, but there has been no outside security review. It runs as root with kernel hooks, so be sceptical: don't put it on a production server yet. macOS and Windows protection are planned, not built.
+
+What it can't do is written down too: the [threat model](docs/threat-model.html) lists the known gaps. Two to know first: a program you allow to reach GitHub or S3 can still upload there, and a secret typed into a terminal or held in an environment variable is not a file Outweir watches.
+
+If you get a secret past it, that is the most useful thing you can tell us. [SECURITY.md](SECURITY.md) says how to report it privately.
 
 - [v1 specification](docs/spec-v1.html)
-- [Threat model](docs/threat-model.html), including known gaps
-- [Roadmap](ROADMAP.md)
-- [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md)
+- [Threat model](docs/threat-model.html)
+- [Roadmap](ROADMAP.md), including what is coming next
+- [Contributing](CONTRIBUTING.md)
+
+Outweir was called Sluice until December 2026.
 
 ## Linux agent
 
 Needs root, cgroup v2, a kernel with BTF, and glibc 2.34 or newer.
 
 - **x86:** Linux 5.15 or newer. The attack tests pass on Ubuntu 22.04 and 26.04, and on Debian 12.
-- **Arm:** Linux 6.4 or newer, or RHEL 9 and its rebuilds. Ubuntu 22.04 needs its 6.8 kernel (`linux-image-generic-hwe-22.04`), and Debian 12's own kernel is too old. The attack tests pass on Ubuntu 22.04 and 24.04, Debian 13, Fedora 45 and AlmaLinux 9.
+- **Arm:** Linux 6.4 or newer, or RHEL 9 and its rebuilds. Ubuntu 22.04 needs its 6.8 kernel (`linux-image-generic-hwe-22.04`), and Debian 12's own kernel is too old. The attack tests pass on Ubuntu 22.04 and 24.04, Debian 13, Fedora 45, AlmaLinux 9 and openSUSE Leap 16.1.
 
 Packages for Arm and x86 are on the [releases page](https://github.com/KwaminaWhyte/outweir/releases/latest), with a signed list of their checksums. Or build them:
 

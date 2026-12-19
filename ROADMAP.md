@@ -88,6 +88,19 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 
 Package checks and AI help came early because they don't depend on M2 to M4.
 
+## Next, from what people ask for
+
+Picked from what users of other outbound firewalls and CI egress tools ask for, where it fits what Outweir already does. None of these change the v1 milestones above.
+
+- [ ] Rules for a whole domain, such as `host = "*.github.com"`, kept up to date from the name lookups the agent sees
+- [ ] An example config for a coding agent in a container: its model provider and package registries, and nothing else
+- [ ] A GitHub Action that runs Outweir on a CI runner in audit or block mode and prints what the job reached (closes T9 for runners you control; needs working Actions minutes to test)
+- [ ] Watch for writes to files that run code later: shell profiles, git hooks, and the settings of editors and coding agents, which this year's npm worms used to stay
+- [ ] Arch Linux package, and openSUSE in the distro tests
+- [ ] Check installed system packages on openSUSE (its public list covers Leap only in part, so not yet)
+
+Looked at and left out: rules by country, and port-scan detection. Neither is about data leaving.
+
 ## Before the first public release
 - [x] Renamed from Sluice to Outweir on 18 December 2026: `sluice` was taken on crates.io, npm, PyPI and Debian
 - [x] `outweir` was free on crates.io, npm, PyPI, RubyGems, Homebrew, Snap, GitHub, GitLab, Codeberg and Docker Hub, and the .com, .dev, .io, .sh and .app domains had no registration
