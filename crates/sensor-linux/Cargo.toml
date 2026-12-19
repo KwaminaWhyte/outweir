@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 license = "Apache-2.0 AND GPL-2.0-only"
 
+[dev-dependencies]
+outweir-testkit.workspace = true
+
 [lints]
 workspace = true
 

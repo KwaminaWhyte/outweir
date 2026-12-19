@@ -43,6 +43,22 @@ fn why(text: &str, roots: &[String], seen: Seen, now: u64) -> String {
 }
 
 #[test]
+fn damaged_lists_are_never_trusted() {
+    let m = made();
+    let good = list(&m, &release("1.2.3", 9));
+    let roots = [m.root.1.clone()];
+    assert!(verify(&good, &roots, Seen::default(), 1000).is_ok());
+    for bad in outweir_testkit::damaged(&good, 3000) {
+        // Damage outside the signed text can leave a list that still checks out. Then it must say the same.
+        if let Ok((found, _)) = verify(&bad, &roots, Seen::default(), 1000) {
+            assert_eq!((found.version.as_str(), found.sequence, found.share), ("1.2.3", 9, 100), "{bad}");
+            assert_eq!(found.files.len(), 1, "{bad}");
+            assert_eq!(found.files[0].sha256, "0".repeat(64), "{bad}");
+        }
+    }
+}
+
+#[test]
 fn a_signed_list_is_accepted_and_remembered() {
     let m = made();
     let roots = [m.root.1.clone()];

@@ -785,6 +785,9 @@ dependencies = [
 [[package]]
 name = "outweir-dns"
 version = "0.1.0"
+dependencies = [
+ "outweir-testkit",
+]
 
 [[package]]
 name = "outweir-model"
@@ -798,6 +801,7 @@ name = "outweir-packages"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "outweir-testkit",
  "rusqlite",
  "rustix",
  "ruzstd",
@@ -817,6 +821,7 @@ dependencies = [
  "anyhow",
  "glob",
  "outweir-model",
+ "outweir-testkit",
  "serde",
  "toml",
 ]
@@ -837,6 +842,7 @@ dependencies = [
  "aya",
  "aya-obj",
  "outweir-model",
+ "outweir-testkit",
 ]
 
 [[package]]
@@ -862,10 +868,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "outweir-testkit"
+version = "0.1.0"
+
+[[package]]
 name = "outweir-update"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "outweir-testkit",
  "ring",
  "semver",
  "serde",

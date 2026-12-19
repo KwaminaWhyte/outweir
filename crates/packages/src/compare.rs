@@ -120,6 +120,19 @@ mod tests {
     }
 
     #[test]
+    fn odd_versions_compare_the_same_from_both_sides() {
+        let good = "2:1.8.4~rc1+dfsg-1ubuntu0.22.04.1^git20260101.fc45_x";
+        let versions = outweir_testkit::damaged(good, 400);
+        for compare in [dpkg, rpm] {
+            for (n, a) in versions.iter().enumerate() {
+                assert_eq!(compare(a, a), Ordering::Equal, "{a:?}");
+                let b = &versions[(n * 7 + 3) % versions.len()];
+                assert_eq!(compare(a, b), compare(b, a).reverse(), "{a:?} and {b:?}");
+            }
+        }
+    }
+
+    #[test]
     fn debian_versions() {
         ordered(
             dpkg,

@@ -280,6 +280,54 @@ mod tests {
     }
 
     #[test]
+    fn damaged_lockfiles_are_survived() {
+        let good: [(Reader, &str); 9] = [
+            (
+                npm,
+                r#"{"packages":{"":{"version":"1.0.0"},"node_modules/a/node_modules/@s/b":{"version":"2.0.0"},"node_modules/x":{"name":"real","version":"3.0.0"}},"dependencies":{"a":{"version":"1.0.0","dependencies":{"b":{"version":"npm:@s/real@2.0.0"}}}}}"#,
+            ),
+            (
+                yarn,
+                "# yarn\n\n\"@s/a@^1\", \"@s/a@^1.2\":\n  version \"1.2.3\"\n  dependencies:\n    version \"9\"\n\nb@^2:\n  version \"2.0.0\"\n\"c@npm:^3\":\n  version: 3.0.0\n",
+            ),
+            (
+                pnpm,
+                "lockfileVersion: '9.0'\npackages:\n  '@s/a@1.2.3':\n    resolution: {integrity: x}\n  /b@2.0.0(peer@1):\n    dev: true\n",
+            ),
+            (
+                bun,
+                "{\n  \"packages\": {\n    \"a\": [\"a@1.0.0\", \"\", {}],\n    \"@s/b\": [\"@s/b@2.0.0\"],\n  }\n}\n",
+            ),
+            (
+                cargo,
+                "[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+            ),
+            (
+                python,
+                "[[package]]\nname = \"idna\"\nversion = \"3.4\"\nsource = { registry = \"https://pypi.org/simple\" }\n",
+            ),
+            (
+                composer,
+                r#"{"packages":[{"name":"Laravel/framework","version":"v8.0.0"}],"packages-dev":[]}"#,
+            ),
+            (
+                requirements,
+                "Foo_Bar[x]==1.2 ; python_version > '3'\nbaz>=1\nqux==2.* # no\nhash==3.0 \\\n",
+            ),
+            (
+                go,
+                "module example.com/me\ngo 1.22\nrequire (\n\tgolang.org/x/net v0.1.0 // indirect\n)\nrequire github.com/a/b v1.2.3\n",
+            ),
+        ];
+        for (read, text) in good {
+            assert!(read(text).is_ok_and(|found| !found.is_empty()), "{text}");
+            for bad in outweir_testkit::damaged(text, 3000) {
+                let _ = read(&bad);
+            }
+        }
+    }
+
+    #[test]
     fn javascript() {
         same(
             npm,

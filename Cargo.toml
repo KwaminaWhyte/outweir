@@ -22,6 +22,7 @@ outweir-ai = { path = "crates/ai" }
 outweir-alert = { path = "crates/alert" }
 outweir-protocol = { path = "crates/protocol" }
 outweir-sensor-linux = { path = "crates/sensor-linux" }
+outweir-testkit = { path = "crates/testkit" }
 anyhow = "1"
 aya = "=0.16.0"
 aya-obj = "=0.6.0"

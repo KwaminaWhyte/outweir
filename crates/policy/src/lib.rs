@@ -388,6 +388,15 @@ mod tests {
     }
 
     #[test]
+    fn damaged_configs_are_survived() {
+        let good = include_str!("../../../packaging/outweir.toml");
+        assert!(Config::parse(good).is_ok());
+        for bad in outweir_testkit::damaged(good, 2000) {
+            let _ = Config::parse(&bad);
+        }
+    }
+
+    #[test]
     fn accepts_the_documented_rule() {
         rule(
             r#"{ unit = "api.service", exe = "/srv/api/bin/api" }"#,

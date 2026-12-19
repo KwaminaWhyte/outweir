@@ -194,6 +194,21 @@ mod tests {
     }
 
     #[test]
+    fn damaged_lists_are_survived() {
+        for bad in outweir_testkit::damaged(LIST, 3000) {
+            let _ = parse(&bad, "aarch64");
+            let _ = locate(&bad);
+        }
+        let index = "<repomd><data type=\"updateinfo\"><checksum type=\"sha256\">00</checksum><location href=\"repodata/u-updateinfo.xml.zst\"/></data></repomd>";
+        for bad in outweir_testkit::damaged(index, 3000) {
+            let _ = locate(&bad);
+        }
+        for bad in outweir_testkit::junk(300, 400) {
+            assert!(unpack(&bad, "00").is_err());
+        }
+    }
+
+    #[test]
     fn the_list_is_found_and_checked() {
         let sum = "1155d7546d6f5e868f1552ab7a53553c2096a04a1155d7546d6f5e868f1552ab";
         let index = |href: &str| {

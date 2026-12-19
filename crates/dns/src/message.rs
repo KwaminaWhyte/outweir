@@ -171,6 +171,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn damaged_packets_and_noise_are_survived() {
+        for bad in outweir_testkit::damaged_bytes(&reply(), 20_000) {
+            if let Some(m) = parse(&bad) {
+                assert!(m.name.len() <= MAX_NAME + 1 && m.name.chars().all(|c| !c.is_control()), "{m:?}");
+            }
+        }
+        for bad in outweir_testkit::junk(20_000, 300) {
+            let _ = parse(&bad);
+        }
+    }
+
+    #[test]
     fn control_characters_never_survive() {
         let mut b = header(0, 0);
         b.extend([3, 0x1b, b'[', b'm', 0, 0, 1, 0, 1]);

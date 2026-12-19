@@ -261,6 +261,24 @@ mod tests {
     }
 
     #[test]
+    fn noise_from_the_kernel_side_is_survived() {
+        let mut seed = 7;
+        for _ in 0..5000 {
+            let mut bytes = vec![0u8; size_of::<RawEvent>()];
+            bytes.iter_mut().for_each(|b| *b = outweir_testkit::noise(&mut seed) as u8);
+            // SAFETY: the buffer has the size of a RawEvent, and every bit pattern is a valid one.
+            let mut r = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast::<RawEvent>()) };
+            // A kind that exists, so the rest is read too. Unmarked, so no other program's folder is looked up.
+            r.kind = 1 + r.kind % 8;
+            r.taint = 0;
+            // SAFETY: as above.
+            unsafe { std::ptr::write_unaligned(bytes.as_mut_ptr().cast::<RawEvent>(), r) };
+            let e = RawEvent::read(&bytes).expect("a known kind");
+            assert!(!e.program.contains('\0'), "{:?}", e.program);
+        }
+    }
+
+    #[test]
     fn short_or_unknown_events_are_ignored() {
         assert!(RawEvent::read(&[0; 10]).is_none());
         assert!(RawEvent::read(&[0xff; size_of::<RawEvent>()]).is_none());
