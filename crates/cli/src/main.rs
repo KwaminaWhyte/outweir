@@ -11,6 +11,7 @@ mod ai;
 mod packages;
 mod secrets;
 mod suggest;
+mod trial;
 mod update;
 
 use std::path::PathBuf;
@@ -38,6 +39,7 @@ outweir apply FILE [--now]  Try a new config
 outweir config              Show the config in use
 outweir confirm             Keep the last change
 outweir undo                Go back
+outweir try                 See a block happen, with a made-up secret and an address that nothing answers
 outweir packages [DIR]      Look for malicious and vulnerable packages. Needs no agent.
                             --system checks what apt or dnf installed instead
                             --all lists minor problems too
@@ -126,6 +128,8 @@ fn main() -> Result<()> {
         // The app runs this on a server, through SSH.
         Some("rpc") => return relay(&socket(), std::io::stdin().lock(), std::io::stdout().lock()),
         Some(ai::WORKER) => return ai::worker(),
+        Some("try") => return trial::run(),
+        Some(trial::ACT) => return trial::act(&args[1..]),
         _ => {}
     }
     let mut flag = |name: &str| args.iter().position(|a| a == name).map(|i| args.remove(i)).is_some();

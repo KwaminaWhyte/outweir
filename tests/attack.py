@@ -905,6 +905,30 @@ check("suggest: a place that secrets went to is off", "part of incident" in r.st
 r = subprocess.run([f"{BIN}/outweird", "check", "--config", f"{T}/suggested.toml"], capture_output=True, text=True)
 check("suggest: the output is a valid config", r.returncode == 0, r.stderr)
 
+# ---------- try ----------
+def trial():
+    """As someone at a terminal would run it, inside the watched group."""
+    return subprocess.run(["sh", "-c", f"echo $$ >{CG}/cgroup.procs; exec {BIN}/outweir try"], env={"OUTWEIR_SOCKET": SOCK}, capture_output=True, text=True, start_new_session=True)
+
+
+def tests():
+    return [i for i in incidents() if i["title"].startswith("Test: ")]
+
+
+start("guard")
+before = ask("status")["status"]["watched_files"]
+r = trial()
+made = tests()
+check("try: the connection is refused and shown as a test", r.returncode == 0 and "refused the connection" in r.stdout and len(made) == 1 and made[0]["blocked"] >= 1 and made[0]["severity"] == "warning", r.stdout + r.stderr + json.dumps(made))
+check("try: nothing is said to need replacing", made and all("nothing to replace" in a for a in made[0]["advice"]), made)
+check("try: the made-up secret is watched only for the test", ask("status")["status"]["watched_files"] == before + 1 and "FAKE" not in r.stdout, ask("status"))
+run(f"open('{T}/state/outweir-try-secret').read()\n" + READ + send(BAD))
+both = lambda: [i for i in incidents() if len(i["files"]) == 2 and i["severity"] == "critical" and i["exposure"] == "read_send_blocked" and not i["title"].startswith("Test")]
+check("try: a real secret read with the made-up one is still critical", until(both), incidents())
+start("learn")
+r = trial()
+check("try: learn mode lets it through, and says so", r.returncode == 0 and "Learn mode blocks nothing" in r.stdout and len(tests()) == 1, r.stdout + r.stderr)
+
 # ---------- flood ----------
 start("learn")
 flood = spawn(code(f"s=socket.socket(2,2); s.setsockopt(1,5,1)\nfor i in range(400000):\n try: s.sendto(b'',('10.78.%d.%d'%(i>>8&255,i&255),1+i%60000))\n except OSError: pass\nprint('done')"), stdout=subprocess.PIPE, text=True)

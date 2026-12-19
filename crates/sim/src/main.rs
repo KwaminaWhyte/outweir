@@ -131,6 +131,7 @@ impl Sim {
                 Response::Done("Done.".into())
             }
             Request::MaliciousPackage(_) | Request::ExploitedPackages(_) => Response::Done("Recorded.".into()),
+            Request::Try => Response::Error("the simulator has no agent to try".into()),
         })
     }
 }

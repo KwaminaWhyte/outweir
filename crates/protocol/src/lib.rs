@@ -36,6 +36,8 @@ pub enum Request {
         id: String,
         allow: bool,
     },
+    /// For `outweir try`: watches a made-up secret for a minute, and answers with where it is.
+    Try,
     /// Sent by the daily package check.
     MaliciousPackage(MaliciousPackage),
     /// Also from the daily check: every system package with a hole attackers are known to use, and an

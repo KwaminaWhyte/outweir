@@ -9,6 +9,7 @@ pub use uploads::{KEEP_HOURS, Row, Uploads};
 
 const MAX_OPEN: usize = 4096;
 const MAX_LIST: usize = 50;
+const TRY_ADVICE: &str = "This came from `outweir try`. Nothing real was read, so there is nothing to replace.";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Key {
@@ -72,6 +73,20 @@ fn advice(path: &str) -> &'static str {
     } else {
         "Replace every credential in this file at the service that issued it."
     }
+}
+
+fn made_up(f: &SecretFile) -> bool {
+    f.path.rsplit('/').next() == Some(outweir_model::TRY_SECRET)
+}
+
+/// `outweir try` reads only the made-up secret. That is shown as a test, and as a warning so nobody is woken by it.
+fn label_test(i: &mut Incident) {
+    if i.files.is_empty() || !i.files.iter().all(made_up) {
+        return;
+    }
+    i.severity = Severity::Warning;
+    i.title = format!("Test: {}", i.title);
+    i.advice = vec![TRY_ADVICE.into()];
 }
 
 impl Engine {
@@ -145,6 +160,7 @@ impl Engine {
             _ => "A program read a secret, and its attempt to send data was blocked",
         }
         .into();
+        label_test(i);
         Some(Change {
             alert: fresh || i.exposure > before,
             incident: i.clone(),
@@ -165,7 +181,12 @@ impl Engine {
         }
         if let Some(i) = self.open.get_mut(&Key::Theft(e.taint)) {
             if !i.files.contains(&found) && i.files.len() < MAX_LIST {
-                i.advice.push(format!("{}: {}", found.path, advice(&found.path)));
+                if !made_up(&found) {
+                    // A real secret after the made-up one: no longer a test.
+                    i.severity = Severity::Critical;
+                    i.advice.retain(|a| a != TRY_ADVICE);
+                    i.advice.push(format!("{}: {}", found.path, advice(&found.path)));
+                }
                 i.files.push(found);
                 i.updated = now;
                 return Some(Change {

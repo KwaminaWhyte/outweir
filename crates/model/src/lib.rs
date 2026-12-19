@@ -197,11 +197,12 @@ impl Incident {
         }
         out += &format!("Result    {}\n", self.result());
         out += &format!(
-            "Sent      {}{} bytes{}, {} attempts blocked\n",
+            "Sent      {}{} bytes{}, {} {} blocked\n",
             if self.bytes_sent > 0 { "at least " } else { "" },
             self.bytes_sent,
             if self.files.is_empty() { "" } else { " after the read" },
-            self.blocked
+            self.blocked,
+            if self.blocked == 1 { "attempt" } else { "attempts" }
         );
         out.extend(self.programs.iter().map(|p| format!("Program   {p}\n")));
         out.extend(self.packages().iter().map(|p| format!("Package   {p}\n")));
@@ -222,6 +223,9 @@ impl Incident {
         out
     }
 }
+
+/// The made-up secret that `outweir try` reads. The agent keeps it in its own folder, which only root can open.
+pub const TRY_SECRET: &str = "outweir-try-secret";
 
 /// Starts the name of a place that is a container.
 pub const CONTAINER: &str = "container ";

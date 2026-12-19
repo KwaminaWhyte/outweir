@@ -30,6 +30,7 @@ It starts in Learn mode, which blocks nothing. The config is `/etc/outweir/outwe
 
 ```sh
 outweir status
+outweir try             # see a block happen: a made-up secret, and an address that nothing answers
 outweir learned         # destinations without a rule
 outweir mode guard      # undoes itself in 5 minutes unless you run: outweir confirm
 outweir mode ask        # or: block every new destination until you allow it, in the app or with `outweir allow`

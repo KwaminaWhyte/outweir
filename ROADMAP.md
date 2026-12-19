@@ -45,6 +45,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 - [ ] Attack tests pass on Arm kernels older than 6.4, which can't attach these hooks
 - [x] Attack tests pass on older kernels: 5.15 and 6.1 on x86, and RHEL 9's 5.14 on Arm
 - [x] Simulator, for building the app without a Linux machine
+- [x] `outweir try`: shows a block happening, with a made-up secret and an address that nothing answers
 - [x] deb and rpm packages
 - [x] Make signed apt and dnf repositories (`packaging/linux/repo.sh`); altered, expired and wrongly signed ones are refused
 - [ ] Publish them (needs a release key and a web address)

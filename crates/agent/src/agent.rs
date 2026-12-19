@@ -15,8 +15,8 @@ use anyhow::{Context, Result, bail, ensure};
 use outweir_alert::{Alert, SMS, channels};
 use outweir_correlate::{Engine, Uploads};
 use outweir_dns::{Names, Source, Tunnels};
-use outweir_model::{Dest, Event, Incident, Kind, Mode, Severity, suspect};
-use outweir_policy::{Alerts, Config, suggest};
+use outweir_model::{Dest, Event, Incident, Kind, Mode, Severity, TRY_SECRET, suspect};
+use outweir_policy::{Alerts, Config, Watch, suggest};
 use outweir_protocol::{ExploitedPackage, Learned, MaliciousPackage, Request, Response, Status};
 use outweir_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
 use outweir_store::{Seen, Store};
@@ -38,6 +38,9 @@ const MAX_EXPORT: u32 = 5000;
 /// Starts the ID of a warning about an outdated system package.
 const OUTDATED: &str = "sys-";
 const MAX_SEEN: usize = 10_000;
+/// How long the made-up secret of `outweir try` stays watched.
+const TRY_FOR: Duration = Duration::from_secs(60);
+const TRY_TEXT: &str = "[default]\naws_secret_access_key = MADE-UP-FOR-OUTWEIR-TRY\n";
 
 #[derive(Clone)]
 struct Active {
@@ -84,6 +87,8 @@ struct Agent {
     /// When texts were queued in the last 24 hours.
     texts: RefCell<VecDeque<u64>>,
     machine: String,
+    /// While `outweir try` runs.
+    try_until: Option<Instant>,
 }
 
 fn now() -> u64 {
@@ -145,6 +150,7 @@ pub fn run(paths: Paths) -> Result<()> {
         alerts: alerts.clone(),
         texts: RefCell::default(),
         machine,
+        try_until: None,
     };
     agent.refresh()?;
     agent.sensor.go_live(&agent.paths.cgroup)?;
@@ -227,7 +233,22 @@ fn deliver(db: PathBuf, config: Arc<Mutex<Alerts>>) {
 
 impl Agent {
     fn refresh(&mut self) -> Result<()> {
-        let (want, mut problems) = self.resolver.resolve(&self.active.config, &mut self.sensor, &self.paths);
+        if self.try_until.is_some_and(|until| until <= Instant::now()) {
+            self.try_until = None;
+        }
+        let with_try;
+        let mut config = &self.active.config;
+        if self.try_until.is_some() {
+            let mut more = config.clone();
+            more.watch.push(Watch {
+                path: self.paths.state.join(TRY_SECRET).display().to_string(),
+                readers: vec![],
+                decoy: false,
+            });
+            with_try = more;
+            config = &with_try;
+        }
+        let (want, mut problems) = self.resolver.resolve(config, &mut self.sensor, &self.paths);
         if want != self.pushed {
             self.sensor.configure(&want)?;
             self.pushed = want;
@@ -687,6 +708,16 @@ impl Agent {
                 confirm_within,
             )?,
             Request::Answer { id, allow } => self.answer(&id, allow)?,
+            Request::Try => {
+                let file = self.paths.state.join(TRY_SECRET);
+                // Written once: a new file would be a different one to the kernel.
+                if !file.is_file() {
+                    write_atomic(&file, TRY_TEXT)?;
+                }
+                self.try_until = Some(Instant::now() + TRY_FOR);
+                self.refresh()?;
+                Response::Done(file.display().to_string())
+            }
             Request::MaliciousPackage(p) => {
                 self.on_package(&p)?;
                 Response::Done("Recorded.".into())
