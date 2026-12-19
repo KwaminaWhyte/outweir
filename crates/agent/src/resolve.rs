@@ -88,6 +88,8 @@ pub struct Resolver {
     pub files: HashMap<u32, SecretFile>,
     /// Only answers from these are believed.
     pub servers: Vec<IpAddr>,
+    /// Each rule by name as it last went to the kernel, without an address.
+    by_host: Vec<(String, KernelRule)>,
 }
 
 fn nameservers() -> Vec<IpAddr> {
@@ -149,14 +151,22 @@ fn key_names(path: &Path) -> Vec<String> {
 
 impl Resolver {
     /// Uses an answer some program just received, so a rule keeps up with a name whose addresses rotate.
-    /// Returns true when a rule needs the new address.
-    pub fn heard(&mut self, name: &str, ips: &[IpAddr]) -> bool {
+    /// Returns the rules that the new addresses need. The program that asked may connect within microseconds, so these
+    /// go to the kernel at once, ahead of the full refresh that follows.
+    pub fn heard(&mut self, name: &str, ips: &[IpAddr]) -> Vec<KernelRule> {
         let now = Instant::now();
-        let mut new = false;
-        for (_, known) in self.hosts.iter_mut().filter(|(host, _)| host_covers(host, name)) {
-            new |= ips.iter().filter(|ip| known.insert(**ip, now).is_none()).count() > 0;
+        let mut rules = vec![];
+        for (host, known) in self.hosts.iter_mut().filter(|(host, _)| host_covers(host, name)) {
+            for ip in ips.iter().filter(|ip| known.insert(**ip, now).is_none()) {
+                let shapes = self.by_host.iter().filter(|(h, _)| h == host);
+                rules.extend(shapes.map(|(_, r)| KernelRule {
+                    net: *ip,
+                    prefix: if ip.is_ipv4() { 32 } else { 128 },
+                    ..*r
+                }));
+            }
         }
-        new
+        rules
     }
 
     /// True for names the config already trusts, so their lookups aren't studied.
@@ -236,6 +246,7 @@ impl Resolver {
                 Err(e) => problems.push(format!("container rules may be out of date: {e:#}")),
             }
         }
+        let mut by_host = vec![];
         for r in &config.rule {
             let mut exe = None;
             if let Some(path) = &r.who.exe {
@@ -283,6 +294,17 @@ impl Resolver {
                 }
                 _ => vec![],
             };
+            if let Some(host) = &r.to.host {
+                let blank = |&unit| KernelRule {
+                    exe,
+                    unit,
+                    port: r.to.port,
+                    proto: r.to.proto.map(|p| p as u8),
+                    net: IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
+                    prefix: 0,
+                };
+                by_host.extend(units.iter().map(|u| (host.clone(), blank(u))));
+            }
             for unit in units {
                 out.rules.extend(nets.iter().map(|&(net, prefix)| KernelRule {
                     exe,
@@ -294,6 +316,7 @@ impl Resolver {
                 }));
             }
         }
+        self.by_host = by_host;
         self.watches(config, sensor, &mut out, &mut problems);
         out.packet_ok = config.packet_programs.iter().filter_map(|p| sensor.identify(p).ok()).collect();
         (out, problems)

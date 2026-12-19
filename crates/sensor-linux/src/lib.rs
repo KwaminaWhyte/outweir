@@ -126,6 +126,8 @@ pub struct Sensor {
     pub lsm: bool,
     /// False when this kernel has no hook for `splice`, which can then carry secrets between programs unseen.
     pub splice: bool,
+    /// False on kernels before 5.17, where a connection made the instant a name is answered can't wait for the agent.
+    pub waits: bool,
 }
 
 fn sync<K: Pod + Eq + Hash, V: Pod>(bpf: &mut Ebpf, name: &str, want: &StdMap<K, V>) -> Result<()> {
@@ -171,7 +173,10 @@ impl Sensor {
         let links = pins.join(format!("links-{}", std::process::id()));
         fs::create_dir_all(&maps).context("is the BPF filesystem mounted at /sys/fs/bpf?")?;
         fs::create_dir_all(&links)?;
+        // `bpf_loop` came with 5.17. Without it a refused connection can't wait for the agent to hear a name's answer.
+        let can_wait = u32::from(aya::util::KernelVersion::current().is_ok_and(|v| v >= aya::util::KernelVersion::new(5, 17, 0)));
         let mut bpf = EbpfLoader::new()
+            .override_global("can_wait", &can_wait, true)
             .default_map_pin_directory(&maps)
             .load(aya::include_bytes_aligned!(concat!(env!("OUT_DIR"), "/outweir.bpf.o")))
             .context("this kernel refused the Outweir program")?;
@@ -195,6 +200,7 @@ impl Sensor {
             links,
             lsm,
             splice: true,
+            waits: can_wait == 1,
         };
         s.save_settings()?;
         let mut agents: HashMap<_, u32, u8> = HashMap::try_from(s.bpf.map_mut("AGENTS").context("AGENTS")?)?;
@@ -401,6 +407,20 @@ impl Sensor {
     }
 
     /// Become readable when something needs attention at once.
+    /// Adds rules without the rest of a `configure`, for an address that a program is about to connect to.
+    pub fn allow(&mut self, rules: &[KernelRule]) -> Result<()> {
+        let mut trie: LpmTrie<_, [u8; 44], u8> = LpmTrie::try_from(self.bpf.map_mut("RULES").context("RULES")?)?;
+        for r in rules {
+            trie.insert(&r.key(), &1, 0).context("too many rules")?;
+        }
+        let shapes = rules.iter().fold(self.settings.shapes, |s, r| s | r.shape());
+        if shapes != self.settings.shapes {
+            self.settings.shapes = shapes;
+            self.save_settings()?;
+        }
+        Ok(())
+    }
+
     pub fn wakers(&self) -> Result<Vec<OwnedFd>> {
         let queues = [&self.dns, &self.urgent, &self.started];
         Ok(queues.iter().map(|q| q.as_fd().try_clone_to_owned()).collect::<Result<_, _>>()?)

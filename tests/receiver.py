@@ -42,7 +42,10 @@ def names(s):
         if b"late" in name and q[:2] != b"\0\7" or q[end - 4:end - 2] != b"\0\1":
             s.sendto(q[:2] + b"\x81\x83\0\x01\0\0\0\0\0\0" + q[12:end], who)
             continue
-        rr = b"\xc0\x0c\0\x01\0\x01\0\0\0\x3c\0\x04" + socket.inet_aton("10.77.0.2")
+        # A name that starts with a number gets an address of its own, where nothing listens.
+        first = q[13:13 + q[12]]
+        ip = f"10.77.9.{int(first)}" if first.isdigit() else "10.77.0.2"
+        rr = b"\xc0\x0c\0\x01\0\x01\0\0\0\x3c\0\x04" + socket.inet_aton(ip)
         s.sendto(q[:2] + b"\x81\x80\0\x01\0\x01\0\0\0\0" + q[12:end] + rr, who)
 
 

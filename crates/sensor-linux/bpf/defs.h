@@ -28,6 +28,11 @@
 #define DNS_LEN 1024
 #define DNS_BURST 2000
 #define DNS_WINDOW (SECOND / 10)
+// A program may connect within microseconds of a name's answer, before the agent has added the address to the rules
+// by name. A refusal that soon after an answer waits this long for the agent first.
+#define ANSWER_FRESH (SECOND / 50)
+#define ANSWER_WAIT (SECOND / 50)
+#define ANSWER_TRIES 400000
 #define IPPROTO_TCP 6
 #define IPPROTO_UDP 17
 #define SECOND 1000000000ULL
@@ -136,6 +141,10 @@ MAP(RECENT, BPF_MAP_TYPE_LRU_HASH, 16384, struct recent, __u64);
 MAP(DNS_SOCKETS, BPF_MAP_TYPE_LRU_HASH, 16384, __u64, __u32);
 MAP(DNS_RATE, BPF_MAP_TYPE_LRU_HASH, 4096, __u64, struct budget);
 MAP(DNS_STOP, BPF_MAP_TYPE_LRU_HASH, 1024, __u64, __u8);
+// When each process last got an answer to a name lookup.
+MAP(ANSWERED, BPF_MAP_TYPE_LRU_HASH, 8192, __u32, __u64);
+// Set when the program is loaded: kernels before 5.17 have no `bpf_loop`, so there a refusal can't wait.
+const volatile __u32 can_wait = 0;
 MAP(LOST, BPF_MAP_TYPE_ARRAY, 3, __u32, __u64);
 MAP(BUDGET, BPF_MAP_TYPE_LRU_HASH, 8192, struct budget_key, struct budget);
 MAP(SCRATCH, BPF_MAP_TYPE_PERCPU_ARRAY, 2, __u32, char[PATH_LEN]);

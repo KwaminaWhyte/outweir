@@ -31,6 +31,10 @@ static __always_inline int watch_dns(struct __sk_buff *skb, __u64 cookie, int qu
         return 1;
     if (bpf_ntohs(ports[query]) != DNS_PORT)
         return 1;
+    if (!query) {
+        __u64 at = bpf_ktime_get_ns();
+        bpf_map_update_elem(&ANSWERED, &pid, &at, BPF_ANY);
+    }
     __u32 head = 8;
     if (proto == IPPROTO_TCP) {
         if (bpf_skb_load_bytes(skb, off + 12, &words, 1))

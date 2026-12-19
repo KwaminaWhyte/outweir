@@ -18,7 +18,7 @@ use outweir_dns::{Names, Source, Tunnels};
 use outweir_model::{Dest, Event, Incident, Kind, Mode, Severity, TRY_SECRET, suspect};
 use outweir_policy::{Alerts, Config, Watch, suggest};
 use outweir_protocol::{ExploitedPackage, Learned, MaliciousPackage, Request, Response, Status};
-use outweir_sensor_linux::{DnsPacket, KernelConfig, Lost, Sensor};
+use outweir_sensor_linux::{DnsPacket, KernelConfig, KernelRule, Lost, Sensor};
 use outweir_store::{Seen, Store};
 
 use crate::{
@@ -256,6 +256,11 @@ impl Agent {
         if !self.sensor.lsm {
             problems.push("BPF LSM is off, so refused packet sockets end the program, and refused sends stall instead of failing".into());
         }
+        if !self.sensor.waits && self.active.config.rule.iter().any(|r| r.to.host.is_some()) {
+            problems.push(
+                "This kernel is older than 5.17, so under a rule by name the first connection to an address can be refused if it comes within a moment of the lookup".into(),
+            );
+        }
         if !self.sensor.splice {
             problems.push(
                 "This kernel can't show data moved between programs with `splice`, so a secret passed on that way isn't followed".into(),
@@ -281,15 +286,17 @@ impl Agent {
         // Names first, so the connections that follow can be labelled.
         let mut packets = vec![];
         self.sensor.drain_dns(|p| packets.push(p));
-        let mut changed = false;
         for p in packets {
             match self.on_dns(&p) {
-                Ok(c) => changed |= c,
+                // Straight to the kernel, where the program that asked may already be waiting to connect. A full
+                // refresh here would keep the next answer waiting.
+                Ok(rules) if !rules.is_empty() => match self.sensor.allow(&rules) {
+                    Ok(()) => self.pushed.rules.extend(rules),
+                    Err(e) => eprintln!("{e:#}"),
+                },
+                Ok(_) => {}
                 Err(e) => eprintln!("{e:#}"),
             }
-        }
-        if changed {
-            report(self.refresh());
         }
         let mut events = vec![];
         self.sensor.drain(|e| events.push(e));
@@ -317,13 +324,13 @@ impl Agent {
             .name(group, pid, &self.paths.cgroup, &self.paths.engines, &self.paths.pods)
     }
 
-    /// Returns true when a rule gained an address.
-    fn on_dns(&mut self, p: &DnsPacket) -> Result<bool> {
+    /// Returns the rules for addresses that rules by name just gained.
+    fn on_dns(&mut self, p: &DnsPacket) -> Result<Vec<KernelRule>> {
         // Over TCP, two length bytes come first.
         let message = outweir_dns::parse(if p.tcp { p.data.get(2..).unwrap_or(&[]) } else { &p.data });
         if !p.query {
             let Some(m) = message.filter(|m| m.answer && self.resolver.servers.contains(&p.server)) else {
-                return Ok(false);
+                return Ok(vec![]);
             };
             for ip in &m.addresses {
                 self.names.learn(p.pid, *ip, &m.name);
@@ -332,7 +339,7 @@ impl Agent {
         }
         let name = message.as_ref().map(|m| m.name.as_str());
         if name.is_some_and(|n| Resolver::expects(&self.active.config, n)) {
-            return Ok(false);
+            return Ok(vec![]);
         }
         let who = if p.taint == 0 {
             Source::Program(p.program.clone())
@@ -346,7 +353,7 @@ impl Agent {
             0
         };
         let Some(found) = self.tunnels.check(who, name, raw, now()) else {
-            return Ok(false);
+            return Ok(vec![]);
         };
         if p.taint != 0 {
             self.sensor.stop_dns(p.taint)?;
@@ -367,7 +374,7 @@ impl Agent {
             denied: false,
             approved: false,
         })?;
-        Ok(false)
+        Ok(vec![])
     }
 
     fn on_event(&mut self, e: &Event) -> Result<()> {

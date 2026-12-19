@@ -829,7 +829,25 @@ check("dns: a rule for a whole domain is no problem before a name is known", not
 run(ASK + "ask('wide.example.test'); ask('evilwide.example.test'); ask('a.wide.example.test.evil.test')")
 time.sleep(0.3)
 nothing_leaves("dns: names that only look like the domain allow nothing", send(BAD))
-arrives("dns: a name under the domain is allowed straight after its answer", BAD, ASK + "ask('api.wide.example.test')\n" + send(BAD))
+# Kernels before 5.17 can't hold a connection for the moment the agent needs, and say so.
+WAITS = not any("older than 5.17" in p for p in ask("status")["status"]["problems"])
+arrives("dns: a name under the domain is allowed after its answer", BAD, ASK + "ask('api.wide.example.test')\n" + ("" if WAITS else "time.sleep(.3)\n") + send(BAD))
+# Each name has an address the agent has never seen, and the program connects with nothing in between.
+RUSH = f"""
+bad=0
+for k in range(1,201):
+    ip=ask(str(k)+'.wide.example.test'); s=socket.socket(); s.setblocking(False)
+    try: s.connect((ip,{BAD}))
+    except PermissionError: bad+=1
+    except OSError: pass
+    s.close()
+print(bad)
+"""
+r = run(ASK + RUSH)
+if WAITS:
+    check("dns: 200 new names in a row, each used the instant it is answered", r.stdout.strip() == "0", f"{r.stdout.strip()} of 200 were refused {r.stderr[-200:]}")
+else:
+    print(f"--    this kernel can't wait for an answer: {r.stdout.strip()} of 200 instant connections were refused")
 sh("umount $(readlink -f /etc/resolv.conf)")
 
 # ---------- unusual uploads ----------

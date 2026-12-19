@@ -101,6 +101,36 @@ static __always_inline int approved(struct settings *s, const struct dest *d)
     return 0;
 }
 
+struct wait { struct dest dest; __u64 until; __u64 ok; };
+
+// One look at the rules. Ends the wait once the address is approved or the time is up.
+static long wait_step(__u32 i, void *ctx)
+{
+    struct wait *w = ctx;
+    struct settings *s = settings();
+    if (!s)
+        return 1;
+    if (approved(s, &w->dest)) {
+        w->ok = 1;
+        return 1;
+    }
+    return bpf_ktime_get_ns() > w->until;
+}
+
+// Called for a destination without a rule. Returns 1 if this process was just told an address by a name server and
+// the agent, which heard the same answer, approves it within a few milliseconds.
+static __always_inline int late_answer(__u32 pid, const struct dest *d)
+{
+    if (!can_wait)
+        return 0;
+    __u64 *at = bpf_map_lookup_elem(&ANSWERED, &pid), now = bpf_ktime_get_ns();
+    if (!at || now - *at > ANSWER_FRESH)
+        return 0;
+    struct wait w = { .dest = *d, .until = now + ANSWER_WAIT };
+    bpf_loop(ANSWER_TRIES, wait_step, &w, 0);
+    return w.ok;
+}
+
 static __always_inline int same_dest(const struct dest *a, const struct dest *b)
 {
     const __u32 *x = (const void *)a, *y = (const void *)b;
@@ -167,6 +197,10 @@ static __always_inline int decide(struct bpf_sock_addr *ctx, struct dest *d, __u
     __u64 taint = taint_now(pid), cookie = bpf_get_socket_cookie(ctx);
     struct outbound o = { .approved = is_agent(pid) || approved(s, d) };
     int deny = !o.approved && must_approve(s, taint);
+    if (deny && late_answer(pid, d)) {
+        o.approved = 1;
+        deny = 0;
+    }
     // Connecting a UDP socket sends nothing. Programs do it to find out which address they could
     // reach, and refusing would make them pick a worse one. `refuse_udp` judges what is sent.
     int quiet = kind == CONNECT && d->proto == IPPROTO_UDP;

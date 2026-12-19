@@ -34,7 +34,8 @@ who   = { container = "agent-*" }
 where = { host = "github.com", port = 443, proto = "tcp" }
 
 # Every name under a domain. Such a rule learns addresses from the lookups it sees, so a name works from
-# its first lookup on. A program that connects within a moment of the answer may be refused once.
+# its first lookup on. (On kernels before 5.17, a program that connects within a moment of the answer may be
+# refused once.)
 [[rule]]
 name  = "agent to GitHub's file servers"
 who   = { container = "agent-*" }
