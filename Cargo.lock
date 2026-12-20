@@ -716,6 +716,7 @@ dependencies = [
  "outweir-protocol",
  "outweir-sensor-linux",
  "outweir-store",
+ "outweir-testkit",
  "rustix",
  "serde_json",
 ]

@@ -11,6 +11,7 @@
 #include "defs.h"
 #include "taint.h"
 #include "memory.h"
+#include "autorun.h"
 #include "dns.h"
 #include "net.h"
 
@@ -25,6 +26,8 @@ SEC("fentry/security_file_open") int BPF_PROG(on_file_open, struct file *file)
         bpf_map_update_elem(&PROBE, &tid, &id, BPF_NOEXIST);
         return 0;
     }
+    if (file->f_mode & FMODE_WRITE)
+        changed((__u64)BPF_CORE_READ(file, f_path.dentry), id.ino, OPENED, bpf_map_lookup_elem(&AUTORUN_FILE, &id) != 0);
     struct watch *w = bpf_map_lookup_elem(&WATCH_FILE, &id);
     if (!w) {
         char *buf = bpf_map_lookup_elem(&SCRATCH, &zero);

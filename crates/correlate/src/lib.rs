@@ -18,6 +18,7 @@ enum Key {
     Tunnel(String, String),
     Upload(String, String, u64),
     Refused(String, String),
+    Autorun(String, String),
 }
 
 #[derive(Default)]
@@ -302,6 +303,43 @@ impl Engine {
         })
     }
 
+    /// A program that isn't one of its writers opened or replaced a file that runs code later.
+    /// `how` says which, because an open for writing doesn't prove a write.
+    pub fn on_autorun(&mut self, program: &str, pid: u32, place: Option<String>, path: &str, how: &str, now: u64) -> Change {
+        let key = Key::Autorun(program.into(), path.into());
+        let fresh = !self.open.contains_key(&key);
+        self.make_room();
+        let i = self.open.entry(key).or_insert_with(|| Incident {
+            id: format!("{now:x}-a{:04x}", pid & 0xffff),
+            started: now,
+            updated: now,
+            severity: Severity::Warning,
+            title: "A program may have changed a file that runs code later".into(),
+            programs: vec![program.into()],
+            files: vec![],
+            destinations: vec![],
+            bytes_sent: 0,
+            blocked: 0,
+            exposure: None,
+            advice: vec![],
+            places: vec![],
+            resolved: false,
+            incomplete: false,
+        });
+        let line = format!(
+            "{path} {how}. It runs by itself later, so look at what it holds now. If this program is meant to change it, add it to that entry's `writers`."
+        );
+        add(&mut i.advice, line);
+        if let Some(p) = place {
+            add(&mut i.places, p);
+        }
+        i.updated = now;
+        Change {
+            incident: i.clone(),
+            alert: fresh,
+        }
+    }
+
     /// `kind` keeps IDs from different detectors apart.
     fn warn(&mut self, key: Key, kind: char, title: &str, advice: &str, e: &Event, now: u64) -> Change {
         let fresh = !self.open.contains_key(&key);
@@ -404,6 +442,34 @@ mod tests {
         assert_eq!(g.on_event(&e, 3, secret(false)).unwrap().incident.blocked, 3);
         let c = g.on_event(&event(Kind::Connect, 5, true, 0), 4, secret(false)).unwrap();
         assert_eq!((c.incident.severity, c.incident.files.len()), (Severity::Critical, 1));
+    }
+
+    #[test]
+    fn a_changed_autorun_file_is_one_warning_for_each_program_and_file() {
+        let mut g = Engine::default();
+        let c = g.on_autorun(
+            "/usr/bin/node x.js",
+            9,
+            Some("api.service".into()),
+            "/home/ama/.bashrc",
+            "was opened for writing",
+            1,
+        );
+        assert!(c.alert && c.incident.severity == Severity::Warning && c.incident.places == ["api.service"]);
+        assert!(c.incident.advice[0].starts_with("/home/ama/.bashrc was opened for writing."));
+        let c = g.on_autorun(
+            "/usr/bin/node x.js",
+            9,
+            None,
+            "/home/ama/.bashrc",
+            "was replaced by a file moved onto it",
+            2,
+        );
+        assert_eq!((c.alert, c.incident.advice.len()), (false, 2));
+        assert!(
+            g.on_autorun("/usr/bin/node x.js", 9, None, "/home/ama/.zshrc", "was opened for writing", 3)
+                .alert
+        );
     }
 
     #[test]

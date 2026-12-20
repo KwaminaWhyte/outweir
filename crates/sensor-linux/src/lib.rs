@@ -25,7 +25,7 @@ use aya::{
 };
 use aya_obj::btf::BtfKind;
 use outweir_model::{Dest, Event, FileId, Mode};
-use raw::{RawDns, RawEvent, RawFileId, RawFlow, RawReader, RawSettings, RawUpload, RawWatch, fixed_path};
+use raw::{RawChange, RawDns, RawEvent, RawFileId, RawFlow, RawReader, RawSettings, RawUpload, RawWatch, fixed_path};
 
 /// One allow rule after names have been turned into kernel identities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -80,6 +80,39 @@ pub struct KernelConfig {
     pub readers: Vec<(FileId, u32)>,
     pub packet_ok: Vec<FileId>,
     pub manage_ports: Vec<u16>,
+    /// Names of files that run code later, wherever they are.
+    pub autorun_names: Vec<String>,
+    /// Names of folders in which every file does.
+    pub autorun_dirs: Vec<String>,
+    /// Those that exist, so a write through another name for the same file is seen too.
+    pub autorun_files: Vec<FileId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    /// Opened for writing. Whether anything was written isn't known.
+    Opened,
+    /// Another file was moved to this name.
+    Moved,
+    /// Made as a link to another file.
+    Linked,
+}
+
+/// A file that may run code later was opened for writing, or put in place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChange {
+    pub pid: u32,
+    /// The kernel's ID for the service or container the program ran in.
+    pub group: u64,
+    pub program: String,
+    pub exe: FileId,
+    /// For `How::Opened`, the file. Otherwise the file that was moved or linked, with the device of where it went.
+    pub file: FileId,
+    pub how: How,
+    /// The path inside its filesystem, from the top folder down.
+    pub names: Vec<String>,
+    /// False when the path was too deep to follow to the top.
+    pub whole: bool,
 }
 
 /// One name lookup or answer, as it appeared on the wire.
@@ -120,6 +153,7 @@ pub struct Sensor {
     routine: RingBuf<MapData>,
     dns: RingBuf<MapData>,
     started: RingBuf<MapData>,
+    changed: RingBuf<MapData>,
     /// Totals at the last look. None until the first one.
     uploads: Option<StdMap<RawFlow, u64>>,
     settings: RawSettings,
@@ -189,6 +223,7 @@ impl Sensor {
         let routine = RingBuf::try_from(bpf.take_map("ROUTINE").context("ROUTINE")?)?;
         let dns = RingBuf::try_from(bpf.take_map("DNS").context("DNS")?)?;
         let started = RingBuf::try_from(bpf.take_map("STARTED").context("STARTED")?)?;
+        let changed = RingBuf::try_from(bpf.take_map("CHANGED").context("CHANGED")?)?;
         let settings = RawSettings {
             mode: level(mode),
             shapes: 0,
@@ -199,6 +234,7 @@ impl Sensor {
             routine,
             dns,
             started,
+            changed,
             uploads: None,
             settings,
             links,
@@ -232,6 +268,9 @@ impl Sensor {
             ("on_socket_read", "security_socket_recvmsg"),
             ("on_socket_free", "security_sk_free"),
             ("on_map", "security_mmap_file"),
+            ("on_rename", "security_inode_rename"),
+            ("on_link", "security_inode_link"),
+            ("on_symlink", "security_inode_symlink"),
         ] {
             self.fentry(name, hook, &btf).map_err(explain)?;
         }
@@ -383,6 +422,12 @@ impl Sensor {
         sync(&mut self.bpf, "READERS", &readers)?;
         let packet = c.packet_ok.iter().map(|id| (RawFileId::from(*id), 1u8)).collect();
         sync(&mut self.bpf, "PACKET_OK", &packet)?;
+        let names =
+            |list: &[String]| -> StdMap<[u8; 32], u8> { list.iter().filter_map(|n| raw::fixed_name(n)).map(|k| (k, 1u8)).collect() };
+        sync(&mut self.bpf, "AUTORUN_NAME", &names(&c.autorun_names))?;
+        sync(&mut self.bpf, "AUTORUN_DIR", &names(&c.autorun_dirs))?;
+        let files = c.autorun_files.iter().map(|id| (RawFileId::from(*id), 1u8)).collect();
+        sync(&mut self.bpf, "AUTORUN_FILE", &files)?;
         sync(&mut self.bpf, "MANAGE", &c.manage_ports.iter().map(|p| (*p, 1u8)).collect())?;
         sync(
             &mut self.bpf,
@@ -466,6 +511,16 @@ impl Sensor {
             let Some(item) = self.routine.next() else { break };
             RawEvent::read(&item).map(&mut each);
         }
+    }
+
+    /// Files that may run code later and were opened for writing or put in place since the last call.
+    pub fn changes(&mut self) -> Vec<FileChange> {
+        let mut out = vec![];
+        for _ in 0..1024 {
+            let Some(item) = self.changed.next() else { break };
+            out.extend(RawChange::read(&item));
+        }
+        out
     }
 
     /// Totals are kept across restarts, so the first look only notes where they stand.

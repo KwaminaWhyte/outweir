@@ -1,6 +1,7 @@
 //! `outweird`: the privileged agent. Without it, the last rules stay active in the kernel.
 #![cfg(target_os = "linux")]
 mod agent;
+mod autorun;
 mod containers;
 mod places;
 mod pods;

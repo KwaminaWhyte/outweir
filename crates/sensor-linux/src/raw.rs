@@ -1,7 +1,7 @@
 //! Memory layouts shared with `bpf/defs.h`. Keep the two in step.
 use std::path::Path;
 
-use crate::{DnsPacket, Upload};
+use crate::{DnsPacket, FileChange, How, Upload};
 use anyhow::{Context, Result};
 use aya::Pod;
 use outweir_model::{Dest, Event, FileId, Kind, is_interpreter};
@@ -92,6 +92,22 @@ shared!(
         args: [u8; 128],
         data: [u8; 1024],
         tail: u32,
+    }
+);
+
+shared!(
+    struct RawChange {
+        ino: u64,
+        dev: u64,
+        cgroup: u64,
+        pid: u32,
+        steps: u32,
+        how: u32,
+        whole: u32,
+        exe_id: RawFileId,
+        exe: [u8; 128],
+        args: [u8; 128],
+        name: [[u8; 48]; 16],
     }
 );
 
@@ -200,6 +216,46 @@ impl RawUpload {
     }
 }
 
+/// A name of at most 31 bytes, as the kernel compares it. Longer ones are refused when the config is read.
+pub(crate) fn fixed_name(name: &str) -> Option<[u8; 32]> {
+    let mut key = [0u8; 32];
+    key.get_mut(..name.len())
+        .filter(|_| name.len() < 32)?
+        .copy_from_slice(name.as_bytes());
+    Some(key)
+}
+
+impl RawChange {
+    pub(crate) fn read(bytes: &[u8]) -> Option<FileChange> {
+        if bytes.len() < size_of::<Self>() {
+            return None;
+        }
+        // SAFETY: length checked, and every bit pattern is a valid RawChange.
+        let r = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast::<Self>()) };
+        let steps = (r.steps as usize).min(r.name.len());
+        // The top of a filesystem is named `/`, which isn't a folder in the path.
+        let mut names: Vec<String> = r.name[..steps].iter().map(|n| text(n)).filter(|n| n != "/").collect();
+        names.reverse();
+        Some(FileChange {
+            pid: r.pid,
+            group: r.cgroup,
+            program: program(&exe_path(&r.exe, r.pid, b"unknown"), &r.args),
+            exe: FileId {
+                ino: r.exe_id.ino,
+                dev: r.exe_id.dev,
+            },
+            file: FileId { ino: r.ino, dev: r.dev },
+            how: match r.how {
+                0 => How::Opened,
+                1 => How::Moved,
+                _ => How::Linked,
+            },
+            names,
+            whole: r.whole != 0 && steps > 0,
+        })
+    }
+}
+
 impl RawEvent {
     pub(crate) fn read(bytes: &[u8]) -> Option<Event> {
         if bytes.len() < size_of::<Self>() {
@@ -276,6 +332,28 @@ mod tests {
             unsafe { std::ptr::write_unaligned(bytes.as_mut_ptr().cast::<RawEvent>(), r) };
             let e = RawEvent::read(&bytes).expect("a known kind");
             assert!(!e.program.contains('\0'), "{:?}", e.program);
+        }
+    }
+
+    #[test]
+    fn a_changed_file_is_read_from_the_top_folder_down() {
+        let mut bytes = vec![0u8; size_of::<RawChange>()];
+        // SAFETY: the buffer has the size of a RawChange, and every bit pattern is a valid one.
+        let mut r = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast::<RawChange>()) };
+        for (i, name) in [".bashrc", "ama", "home", "/"].iter().enumerate() {
+            r.name[i][..name.len()].copy_from_slice(name.as_bytes());
+        }
+        (r.steps, r.whole, r.how) = (4, 1, 1);
+        // SAFETY: as above.
+        unsafe { std::ptr::write_unaligned(bytes.as_mut_ptr().cast::<RawChange>(), r) };
+        let c = RawChange::read(&bytes).unwrap();
+        assert_eq!((c.names.join("/"), c.whole, c.how), ("home/ama/.bashrc".into(), true, How::Moved));
+        assert!(RawChange::read(&bytes[..100]).is_none());
+        let mut seed = 3;
+        for _ in 0..2000 {
+            bytes.iter_mut().for_each(|b| *b = outweir_testkit::noise(&mut seed) as u8);
+            let c = RawChange::read(&bytes).unwrap();
+            assert!(c.names.len() <= 16 && c.names.iter().all(|n| !n.contains('\0')));
         }
     }
 

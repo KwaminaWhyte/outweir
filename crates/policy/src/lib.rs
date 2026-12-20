@@ -1,10 +1,12 @@
 //! The configuration file: parsing and the checks that stop unsafe rules.
+mod autorun;
 mod covers;
 mod suggest;
 
 use std::{net::IpAddr, path::PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
+pub use autorun::{Autorun, Tail};
 use outweir_model::{Mode, Severity, is_interpreter};
 use serde::{Deserialize, Serialize};
 pub use suggest::{Suggestion, suggest, watch_text};
@@ -32,6 +34,9 @@ pub struct Config {
     pub rule: Vec<Rule>,
     #[serde(default)]
     pub watch: Vec<Watch>,
+    /// Files that run code later. A change by anything but their `writers` is reported.
+    #[serde(default)]
+    pub autorun: Vec<Autorun>,
     /// Least sent to one place in an hour that can count as unusual, in MB. Zero turns this off.
     #[serde(default = "upload_alert_mb")]
     pub upload_alert_mb: u64,
@@ -320,6 +325,9 @@ impl Config {
                 );
             }
         }
+        for a in &self.autorun {
+            a.check()?;
+        }
         if let Some(w) = &self.alerts.webhook {
             ensure!(private(&w.url), "the webhook must use https");
         }
@@ -448,6 +456,14 @@ mod tests {
     fn the_example_configs_are_valid() {
         let agent = Config::parse(include_str!("../../../docs/examples/coding-agent.toml")).unwrap();
         assert!(agent.rule.len() >= 5 && agent.rule.iter().all(|r| r.who.container.is_some()));
+        let packaged = Config::parse(include_str!("../../../packaging/outweir.toml")).unwrap();
+        assert!(packaged.watch.len() >= 20 && packaged.autorun.len() >= 30 && packaged.update.is_none());
+        let hooks = packaged
+            .autorun
+            .iter()
+            .find(|a| a.covers("/home/ama/shop/.git/hooks/pre-commit"))
+            .unwrap();
+        assert!(!hooks.writers.is_empty());
     }
 
     #[test]

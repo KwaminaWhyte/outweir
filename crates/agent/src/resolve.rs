@@ -12,7 +12,7 @@ use std::{
 };
 
 use outweir_model::{FileId, SecretFile, pod_matches};
-use outweir_policy::{Config, Where, host_covers, parse_net};
+use outweir_policy::{Config, Tail, Where, host_covers, parse_net};
 use outweir_sensor_linux::{KernelConfig, KernelRule, Sensor, WatchedFile};
 
 use crate::{
@@ -90,6 +90,10 @@ pub struct Resolver {
     pub servers: Vec<IpAddr>,
     /// Each rule by name as it last went to the kernel, without an address.
     by_host: Vec<(String, KernelRule)>,
+    /// Files that run code later and exist, by what the kernel calls them.
+    pub autorun_files: HashMap<FileId, String>,
+    /// For each `autorun` entry in the config, the programs that may change its files.
+    pub autorun_writers: Vec<Vec<FileId>>,
 }
 
 fn nameservers() -> Vec<IpAddr> {
@@ -318,8 +322,42 @@ impl Resolver {
         }
         self.by_host = by_host;
         self.watches(config, sensor, &mut out, &mut problems);
+        self.autoruns(config, sensor, &mut out);
         out.packet_ok = config.packet_programs.iter().filter_map(|p| sensor.identify(p).ok()).collect();
         (out, problems)
+    }
+
+    fn autoruns(&mut self, config: &Config, sensor: &mut Sensor, out: &mut KernelConfig) {
+        self.autorun_files.clear();
+        self.autorun_writers.clear();
+        for a in &config.autorun {
+            let writers = a.writers.iter().filter_map(|p| sensor.identify(p).ok()).collect();
+            self.autorun_writers.push(writers);
+            let list = match a.tail() {
+                Some(Tail::File(name)) => (&mut out.autorun_names, name),
+                Some(Tail::Folder(name)) => (&mut out.autorun_dirs, name),
+                None => continue,
+            };
+            if !list.0.iter().any(|n| n == list.1) {
+                list.0.push(list.1.to_string());
+            }
+            // Searching every folder under a home would take too long, so those are known by name alone.
+            if a.path.contains("**") {
+                continue;
+            }
+            for path in glob::glob(&a.path).into_iter().flatten().flatten() {
+                if self.autorun_files.len() >= MAX_FILES {
+                    break;
+                }
+                if let Some(id) = path.is_file().then(|| sensor.identify(&path).ok()).flatten() {
+                    self.autorun_files.insert(id, path.display().to_string());
+                }
+            }
+        }
+        out.autorun_names.sort();
+        out.autorun_dirs.sort();
+        out.autorun_files = self.autorun_files.keys().copied().collect();
+        out.autorun_files.sort_by_key(|f| (f.dev, f.ino));
     }
 
     fn watches(&mut self, config: &Config, sensor: &mut Sensor, out: &mut KernelConfig, problems: &mut Vec<String>) {

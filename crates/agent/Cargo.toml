@@ -22,6 +22,9 @@ rustix.workspace = true
 serde_json.workspace = true
 glob.workspace = true
 
+[dev-dependencies]
+outweir-testkit.workspace = true
+
 [[bin]]
 name = "outweird"
 path = "src/main.rs"

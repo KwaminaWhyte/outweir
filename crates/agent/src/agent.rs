@@ -18,11 +18,12 @@ use outweir_dns::{Names, Source, Tunnels};
 use outweir_model::{Dest, Event, Incident, Kind, Mode, Severity, TRY_SECRET, suspect};
 use outweir_policy::{Alerts, Config, Watch, suggest};
 use outweir_protocol::{ExploitedPackage, Learned, MaliciousPackage, Request, Response, Status};
-use outweir_sensor_linux::{DnsPacket, KernelConfig, KernelRule, Lost, Sensor};
+use outweir_sensor_linux::{DnsPacket, FileChange, How, KernelConfig, KernelRule, Lost, Sensor};
 use outweir_store::{Seen, Store};
 
 use crate::{
     Paths,
+    autorun::Mounts,
     places::Places,
     questions::Questions,
     resolve::Resolver,
@@ -73,6 +74,7 @@ struct Agent {
     engine: Engine,
     names: Names,
     places: Places,
+    mounts: Mounts,
     tunnels: Tunnels,
     uploads: Uploads,
     questions: Questions,
@@ -138,6 +140,7 @@ pub fn run(paths: Paths) -> Result<()> {
         engine: Engine::default(),
         names: Names::default(),
         places: Places::default(),
+        mounts: Mounts::default(),
         tunnels: Tunnels::default(),
         uploads,
         questions,
@@ -321,6 +324,34 @@ impl Agent {
             }
             report(self.on_event(&e));
         }
+        for c in self.sensor.changes() {
+            report(self.on_change(&c));
+        }
+    }
+
+    /// A file with the name of one that runs code later was opened for writing or put in place.
+    fn on_change(&mut self, c: &FileChange) -> Result<()> {
+        let known = self.resolver.autorun_files.get(&c.file).filter(|_| c.how == How::Opened);
+        let paths = match known {
+            Some(path) => vec![path.clone()],
+            None if c.whole => self.mounts.paths(c.file.dev, &format!("/{}", c.names.join("/"))),
+            None => vec![],
+        };
+        let entries = &self.active.config.autorun;
+        let hit = paths.iter().find_map(|p| Some((p, entries.iter().position(|a| a.covers(p))?)));
+        let Some((path, entry)) = hit else { return Ok(()) };
+        if self.resolver.autorun_writers.get(entry).is_some_and(|w| w.contains(&c.exe)) {
+            return Ok(());
+        }
+        let how = match c.how {
+            How::Opened => "was opened for writing",
+            How::Moved => "was replaced by a file moved onto it",
+            How::Linked => "was made as a link to another file",
+        };
+        let path = path.clone();
+        let place = self.place(c.group, c.pid);
+        let change = self.engine.on_autorun(&c.program, c.pid, place, &path, how, now());
+        self.record(&change.incident, change.alert)
     }
 
     fn place(&mut self, group: u64, pid: u32) -> Option<String> {

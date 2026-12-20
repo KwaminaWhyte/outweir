@@ -180,3 +180,110 @@ path = "/home/*/.config/gcloud/application_default_credentials.json"
 # [update]
 # url = "https://github.com/KwaminaWhyte/outweir/releases/latest/download"
 # keys = ["another publisher's root key"]
+
+# Files that run code later, by themselves: at a login, at a commit, or when an editor or a coding agent starts.
+# Malicious packages write to them to stay on a machine after they are removed. When a program opens one for
+# writing, or moves or links a file into its place, a warning names the program and the file. Nothing is blocked.
+# `*` stands for one folder and `**` for any number. The last part must be a plain name, or `*` after one.
+# Editing your own profile raises the warning too. To keep a tool quiet, list it in `writers`, as git is below.
+# Interpreters can't be writers.
+
+[[autorun]]
+path = "/root/.bashrc"
+
+[[autorun]]
+path = "/root/.bash_profile"
+
+[[autorun]]
+path = "/root/.bash_login"
+
+[[autorun]]
+path = "/root/.profile"
+
+[[autorun]]
+path = "/root/.zshrc"
+
+[[autorun]]
+path = "/root/.zprofile"
+
+[[autorun]]
+path = "/root/.zshenv"
+
+[[autorun]]
+path = "/root/.config/fish/config.fish"
+
+[[autorun]]
+path = "/root/.ssh/authorized_keys"
+
+[[autorun]]
+path = "/root/.config/autostart/*"
+
+[[autorun]]
+path = "/root/.config/systemd/user/*"
+
+[[autorun]]
+path = "/home/*/.bashrc"
+
+[[autorun]]
+path = "/home/*/.bash_profile"
+
+[[autorun]]
+path = "/home/*/.bash_login"
+
+[[autorun]]
+path = "/home/*/.profile"
+
+[[autorun]]
+path = "/home/*/.zshrc"
+
+[[autorun]]
+path = "/home/*/.zprofile"
+
+[[autorun]]
+path = "/home/*/.zshenv"
+
+[[autorun]]
+path = "/home/*/.config/fish/config.fish"
+
+[[autorun]]
+path = "/home/*/.ssh/authorized_keys"
+
+[[autorun]]
+path = "/home/*/.config/autostart/*"
+
+[[autorun]]
+path = "/home/*/.config/systemd/user/*"
+
+[[autorun]]
+path = "/root/**/.git/hooks/*"
+writers = ["/usr/bin/git", "/usr/lib/git-core/git", "/usr/libexec/git-core/git"]
+
+[[autorun]]
+path = "/root/**/.claude/settings.json"
+
+[[autorun]]
+path = "/root/**/.claude/settings.local.json"
+
+[[autorun]]
+path = "/root/**/.vscode/tasks.json"
+
+[[autorun]]
+path = "/home/*/**/.git/hooks/*"
+writers = ["/usr/bin/git", "/usr/lib/git-core/git", "/usr/libexec/git-core/git"]
+
+[[autorun]]
+path = "/home/*/**/.claude/settings.json"
+
+[[autorun]]
+path = "/home/*/**/.claude/settings.local.json"
+
+[[autorun]]
+path = "/home/*/**/.vscode/tasks.json"
+
+[[autorun]]
+path = "/var/spool/cron/*"
+writers = ["/usr/bin/crontab"]
+
+[[autorun]]
+path = "/var/spool/cron/crontabs/*"
+writers = ["/usr/bin/crontab"]

@@ -24,6 +24,11 @@
 #define UNIT_DEPTH 8
 #define PATH_LEN 256
 #define TEXT_LEN 128
+// A name the kernel compares, one folder's name in a reported path, and how many folders up a path is followed.
+#define NAME_LEN 32
+#define STEP_LEN 48
+#define STEPS 16
+#define RENAME_EXCHANGE 2
 #define DNS_PORT 53
 #define DNS_LEN 1024
 #define DNS_BURST 2000
@@ -46,11 +51,14 @@
 #define CGROUP2_MAGIC 0x63677270
 
 enum mode { LEARN = 0, GUARD = 1, ENFORCE = 2, ISOLATE = 3 };
-enum kind { SECRET_READ = 1, COPY_READ, CONNECT, DATAGRAM, RAW_SOCKET, PACKET_SOCKET, SEND, SEND_BLOCKED, DNS_QUERY, DNS_ANSWER };
+enum kind { SECRET_READ = 1, COPY_READ, CONNECT, DATAGRAM, RAW_SOCKET, PACKET_SOCKET, SEND, SEND_BLOCKED, DNS_QUERY, DNS_ANSWER, FILE_CHANGE };
+enum how { OPENED = 0, MOVED, LINKED };
 
 // Only the kernel fields used here. CO-RE fixes the offsets at load time.
 #define CORE __attribute__((preserve_access_index))
-struct path {} CORE;
+struct qstr { const unsigned char *name; } CORE;
+struct dentry { struct dentry *d_parent; struct qstr d_name; struct inode *d_inode; } CORE;
+struct path { struct dentry *dentry; } CORE;
 struct super_block { __u32 s_dev; unsigned long s_magic; } CORE;
 typedef struct { int counter; } CORE atomic_t;
 struct address_space { atomic_t i_mmap_writable; } CORE;
@@ -111,6 +119,15 @@ struct event {
     struct proc_info proc;
 };
 
+// `name` runs from the file up to the top of its filesystem. `whole` is 0 when the path was deeper than STEPS.
+struct change {
+    __u64 ino, dev, cgroup;
+    __u32 pid, steps, how, whole;
+    struct file_id exe;
+    struct proc_info proc;
+    char name[STEPS][STEP_LEN];
+};
+
 struct dns_event {
     __u64 taint;
     __u32 pid, len;
@@ -132,6 +149,9 @@ MAP(UNITS, BPF_MAP_TYPE_HASH, 1024, __u64, __u8);
 MAP(WATCH_PATH, BPF_MAP_TYPE_HASH, 8192, char[PATH_LEN], struct watch);
 MAP(WATCH_FILE, BPF_MAP_TYPE_HASH, 8192, struct file_id, struct watch);
 MAP(READERS, BPF_MAP_TYPE_HASH, 4096, struct reader, __u8);
+MAP(AUTORUN_NAME, BPF_MAP_TYPE_HASH, 1024, char[NAME_LEN], __u8);
+MAP(AUTORUN_DIR, BPF_MAP_TYPE_HASH, 1024, char[NAME_LEN], __u8);
+MAP(AUTORUN_FILE, BPF_MAP_TYPE_HASH, 4096, struct file_id, __u8);
 MAP(PACKET_OK, BPF_MAP_TYPE_HASH, 256, struct file_id, __u8);
 MAP(MANAGE, BPF_MAP_TYPE_HASH, 64, __u16, __u8);
 MAP(PROBE, BPF_MAP_TYPE_HASH, 64, __u32, struct file_id);
@@ -182,3 +202,4 @@ struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 20); } URG
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 22); } ROUTINE SEC(".maps");
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 21); } DNS SEC(".maps");
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 16); } STARTED SEC(".maps");
+struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 19); } CHANGED SEC(".maps");

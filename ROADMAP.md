@@ -97,7 +97,7 @@ Picked from what users of other outbound firewalls and CI egress tools ask for, 
 - [x] An example config for a coding agent in a container: its model provider and package registries, and nothing else (`docs/examples/coding-agent.toml`; the config is checked, but not yet run against a real agent)
 - [x] A watch can refuse the read itself: with `refuse = true`, only its `readers` can open the file, and anything else is refused and reported (asked for on Reddit; off unless set)
 - [ ] A GitHub Action that runs Outweir on a CI runner in audit or block mode and prints what the job reached (closes T9 for runners you control; needs working Actions minutes to test)
-- [ ] Watch for writes to files that run code later: shell profiles, git hooks, and the settings of editors and coding agents, which this year's npm worms used to stay
+- [x] Report changes to files that run code later: shell profiles, git hooks, `authorized_keys`, autostart entries, and the settings of editors and coding agents, which this year's npm worms used to stay (`[[autorun]]`; reported, not blocked)
 - [x] Arch Linux package (agent only), and openSUSE Leap in the distro tests. The desktop app isn't packaged for either yet
 - [ ] Check installed system packages on openSUSE (its public list covers Leap only in part, so not yet)
 
