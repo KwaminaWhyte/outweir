@@ -221,6 +221,7 @@ impl Resolver {
         let mut problems = vec![];
         let mut out = KernelConfig {
             manage_ports: config.manage_ports.clone(),
+            watch_env: config.env.iter().any(|e| !e.names.is_empty()),
             ..Default::default()
         };
         self.lookup(config, &mut problems);

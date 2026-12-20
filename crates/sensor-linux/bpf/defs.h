@@ -31,6 +31,8 @@
 #define RENAME_EXCHANGE 2
 #define DNS_PORT 53
 #define DNS_LEN 1024
+// The most environment bytes copied to the agent at exec, when any secret env name is watched.
+#define ENV_LEN 4096
 #define DNS_BURST 2000
 #define DNS_WINDOW (SECOND / 10)
 // A program may connect within microseconds of a name's answer, before the agent has added the address to the rules
@@ -64,7 +66,7 @@ typedef struct { int counter; } CORE atomic_t;
 struct address_space { atomic_t i_mmap_writable; } CORE;
 struct inode { __u16 i_mode; unsigned long i_ino; struct super_block *i_sb; atomic_t i_writecount; struct address_space *i_mapping; } CORE;
 struct file { struct path f_path; struct inode *f_inode; unsigned int f_mode; void *private_data; } CORE;
-struct mm_struct { struct file *exe_file; unsigned long arg_start; unsigned long arg_end; } CORE;
+struct mm_struct { struct file *exe_file; unsigned long arg_start; unsigned long arg_end; unsigned long env_start; unsigned long env_end; } CORE;
 struct upid { int nr; } CORE;
 struct pid { struct upid numbers[1]; } CORE;
 struct signal_struct { struct pid *pids[4]; } CORE;
@@ -92,7 +94,8 @@ struct watch { __u32 file; __u32 group; __u32 refuse; };
 struct reader { struct file_id exe; __u64 group; };
 struct outbound { __u64 bytes; __u64 reported; __u32 approved; __u32 told; };
 struct proc_info { char exe[TEXT_LEN]; char args[TEXT_LEN]; };
-struct settings { __u32 mode; __u32 shapes; };
+// `watch_env` is 1 when at least one secret environment-variable name is watched, so exec ships the environment.
+struct settings { __u32 mode; __u32 shapes; __u32 watch_env; };
 struct budget_key { __u32 pid; __u32 kind; };
 struct budget { __u64 since; __u64 used; };
 struct dest { __u8 addr[16]; __u16 port; __u8 proto; __u8 pad; };
@@ -135,6 +138,14 @@ struct dns_event {
     __u8 server[16];
     struct proc_info proc;
     __u8 data[DNS_LEN];
+    __u32 tail;
+};
+
+// A process's environment at exec, copied to the agent, which matches the watched names itself.
+struct held_event {
+    __u32 pid, len;
+    struct proc_info proc;
+    char env[ENV_LEN];
     __u32 tail;
 };
 
@@ -203,3 +214,4 @@ struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 22); } ROU
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 21); } DNS SEC(".maps");
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 16); } STARTED SEC(".maps");
 struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 19); } CHANGED SEC(".maps");
+struct { __uint(type, BPF_MAP_TYPE_RINGBUF); __uint(max_entries, 1 << 20); } HELD SEC(".maps");

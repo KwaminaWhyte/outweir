@@ -25,7 +25,7 @@ use aya::{
 };
 use aya_obj::btf::BtfKind;
 use outweir_model::{Dest, Event, FileId, Mode};
-use raw::{RawChange, RawDns, RawEvent, RawFileId, RawFlow, RawReader, RawSettings, RawUpload, RawWatch, fixed_path};
+use raw::{RawChange, RawDns, RawEvent, RawFileId, RawFlow, RawHeld, RawReader, RawSettings, RawTaint, RawUpload, RawWatch, fixed_path};
 
 /// One allow rule after names have been turned into kernel identities.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -86,6 +86,8 @@ pub struct KernelConfig {
     pub autorun_dirs: Vec<String>,
     /// Those that exist, so a write through another name for the same file is seen too.
     pub autorun_files: Vec<FileId>,
+    /// True when at least one secret environment-variable name is watched, so exec ships the environment.
+    pub watch_env: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,6 +129,15 @@ pub struct DnsPacket {
     pub data: Vec<u8>,
 }
 
+/// A process's environment as it was at exec, for the agent to match the watched secret names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldEnv {
+    pub pid: u32,
+    pub program: String,
+    /// The raw `KEY=VALUE\0` block, capped by the kernel. Never logged.
+    pub env: Vec<u8>,
+}
+
 /// Bytes one program sent to one address and port since the last look. Loopback isn't counted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Upload {
@@ -154,6 +165,7 @@ pub struct Sensor {
     dns: RingBuf<MapData>,
     started: RingBuf<MapData>,
     changed: RingBuf<MapData>,
+    held: RingBuf<MapData>,
     /// Totals at the last look. None until the first one.
     uploads: Option<StdMap<RawFlow, u64>>,
     settings: RawSettings,
@@ -224,9 +236,11 @@ impl Sensor {
         let dns = RingBuf::try_from(bpf.take_map("DNS").context("DNS")?)?;
         let started = RingBuf::try_from(bpf.take_map("STARTED").context("STARTED")?)?;
         let changed = RingBuf::try_from(bpf.take_map("CHANGED").context("CHANGED")?)?;
+        let held = RingBuf::try_from(bpf.take_map("HELD").context("HELD")?)?;
         let settings = RawSettings {
             mode: level(mode),
             shapes: 0,
+            watch_env: 0,
         };
         let mut s = Self {
             bpf,
@@ -235,6 +249,7 @@ impl Sensor {
             dns,
             started,
             changed,
+            held,
             uploads: None,
             settings,
             links,
@@ -449,6 +464,7 @@ impl Sensor {
         }
         // New shapes go live before old rules leave, so approved traffic never sees a gap.
         self.settings.shapes = c.rules.iter().fold(0, |s, r| s | r.shape());
+        self.settings.watch_env = u32::from(c.watch_env);
         let stale: Vec<_> = trie
             .keys()
             .filter_map(Result::ok)
@@ -476,7 +492,7 @@ impl Sensor {
     }
 
     pub fn wakers(&self) -> Result<Vec<OwnedFd>> {
-        let queues = [&self.dns, &self.urgent, &self.started];
+        let queues = [&self.dns, &self.urgent, &self.started, &self.held];
         Ok(queues.iter().map(|q| q.as_fd().try_clone_to_owned()).collect::<Result<_, _>>()?)
     }
 
@@ -494,6 +510,20 @@ impl Sensor {
             let Some(item) = self.dns.next() else { break };
             RawDns::read(&item).map(&mut each);
         }
+    }
+
+    /// Environments copied at exec, for the agent to match the watched secret names.
+    pub fn drain_env(&mut self, mut each: impl FnMut(HeldEnv)) {
+        for _ in 0..4096 {
+            let Some(item) = self.held.next() else { break };
+            RawHeld::read(&item).map(&mut each);
+        }
+    }
+
+    /// Marks a process as holding a secret, so its outbound traffic is controlled like a secret reader's.
+    pub fn mark(&mut self, pid: u32, taint: u64) -> Result<()> {
+        let mut map: HashMap<_, u32, RawTaint> = HashMap::try_from(self.bpf.map_mut("TAINTED").context("TAINTED")?)?;
+        Ok(map.insert(&pid, &RawTaint { id: taint }, 0)?)
     }
 
     /// Refuses further lookups from every process carrying this mark, except in Learn mode.

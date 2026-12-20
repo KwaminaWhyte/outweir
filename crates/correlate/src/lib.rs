@@ -72,6 +72,8 @@ fn advice(path: &str) -> &'static str {
         "Revoke this cluster credential and issue a new kubeconfig."
     } else if has(".npmrc") {
         "Revoke the npm token and check your packages for unexpected releases."
+    } else if path.starts_with("environment variable ") {
+        "Change this secret at the service that issued it, then update it everywhere the environment is set."
     } else {
         "Replace every credential in this file at the service that issued it."
     }
@@ -236,6 +238,51 @@ impl Engine {
             incident: i.clone(),
             alert: true,
         })
+    }
+
+    /// A process holds a secret kept in its environment, matched by name. Like a file read, this is a
+    /// theft only once the process sends to an unapproved destination; here it records which names are
+    /// at stake so a later report names them. `e.taint` is the mark the agent set on the process.
+    pub fn on_env_held(&mut self, e: &Event, now: u64, names: &[String]) -> Option<Change> {
+        while self.reads.len() >= MAX_OPEN && !self.reads.contains_key(&e.taint) {
+            self.reads.pop_first();
+        }
+        let secrets: Vec<SecretFile> = names
+            .iter()
+            .map(|n| SecretFile {
+                path: format!("environment variable {n}"),
+                size: 0,
+                keys: vec![n.clone()],
+                decoy: false,
+            })
+            .collect();
+        let r = self.reads.entry(e.taint).or_default();
+        add(&mut r.programs, e.program.clone());
+        add_place(&mut r.places, e);
+        for s in &secrets {
+            if r.files.len() < MAX_LIST && !r.files.iter().any(|f| f.path == s.path) {
+                r.files.push(s.clone());
+            }
+        }
+        // If a theft is already open for this mark, add the names and their rotation advice to it.
+        if let Some(i) = self.open.get_mut(&Key::Theft(e.taint)) {
+            let mut changed = false;
+            for s in secrets {
+                if i.files.len() < MAX_LIST && !i.files.iter().any(|f| f.path == s.path) {
+                    i.advice.push(format!("{}: {}", s.path, advice(&s.path)));
+                    i.files.push(s);
+                    changed = true;
+                }
+            }
+            if changed {
+                i.updated = now;
+                return Some(Change {
+                    incident: i.clone(),
+                    alert: false,
+                });
+            }
+        }
+        None
     }
 
     fn theft(&mut self, e: &Event, now: u64) -> &mut Incident {

@@ -18,7 +18,7 @@ use outweir_dns::{Names, Source, Tunnels};
 use outweir_model::{Dest, Event, Incident, Kind, Mode, Severity, TRY_SECRET, suspect};
 use outweir_policy::{Alerts, Config, Watch, suggest};
 use outweir_protocol::{ExploitedPackage, Learned, MaliciousPackage, Request, Response, Status};
-use outweir_sensor_linux::{DnsPacket, FileChange, How, KernelConfig, KernelRule, Lost, Sensor};
+use outweir_sensor_linux::{DnsPacket, FileChange, HeldEnv, How, KernelConfig, KernelRule, Lost, Sensor};
 use outweir_store::{Seen, Store};
 
 use crate::{
@@ -91,6 +91,8 @@ struct Agent {
     machine: String,
     /// While `outweir try` runs.
     try_until: Option<Instant>,
+    /// Next mark to hand a process found holding a secret in its environment.
+    env_taint: u64,
 }
 
 fn now() -> u64 {
@@ -105,6 +107,16 @@ fn write_atomic(path: &Path, text: &str) -> Result<()> {
     f.sync_all()?;
     fs::rename(&temp, path)?;
     Ok(())
+}
+
+/// The variable names in an environment block, taking only the `KEY` before each `=`. Values are never read out.
+fn env_names(blob: &[u8]) -> std::collections::HashSet<String> {
+    blob.split(|&b| b == 0)
+        .filter_map(|entry| {
+            let eq = entry.iter().position(|&b| b == b'=')?;
+            std::str::from_utf8(&entry[..eq]).ok().map(str::to_string)
+        })
+        .collect()
 }
 
 /// Addresses behind one name change often, so the name alone makes a readable list.
@@ -154,6 +166,8 @@ pub fn run(paths: Paths) -> Result<()> {
         texts: RefCell::default(),
         machine,
         try_until: None,
+        // Marks the agent sets for env-held secrets. The high bit keeps them clear of the kernel's time-based ids.
+        env_taint: 1 << 63,
     };
     agent.refresh()?;
     agent.sensor.go_live(&agent.paths.cgroup)?;
@@ -327,6 +341,68 @@ impl Agent {
         for c in self.sensor.changes() {
             report(self.on_change(&c));
         }
+        let mut held = vec![];
+        self.sensor.drain_env(|h| held.push(h));
+        for h in held {
+            report(self.on_held(&h));
+        }
+    }
+
+    /// A process was found holding one or more watched secrets in its environment. It is marked, so its
+    /// outbound traffic is controlled like a secret reader's, and the names are kept for the exposure report.
+    fn on_held(&mut self, h: &HeldEnv) -> Result<()> {
+        if self.active.config.env.is_empty() {
+            return Ok(());
+        }
+        let present = env_names(&h.env);
+        // Take what we need from the config so the sensor can be borrowed mutably below.
+        let blocks: Vec<(Vec<String>, Vec<PathBuf>)> = self
+            .active
+            .config
+            .env
+            .iter()
+            .map(|e| (e.names.clone(), e.holders.clone()))
+            .collect();
+        let exe = self.sensor.identify(Path::new(&format!("/proc/{}/exe", h.pid))).ok();
+        let mut names: Vec<String> = vec![];
+        for (block_names, holders) in &blocks {
+            // A program meant to hold these is not marked for them.
+            if exe.is_some() && holders.iter().any(|p| self.sensor.identify(p).ok() == exe) {
+                continue;
+            }
+            for n in block_names {
+                if present.contains(n.as_str()) && !names.contains(n) {
+                    names.push(n.clone());
+                }
+            }
+        }
+        if names.is_empty() {
+            return Ok(());
+        }
+        let taint = self.env_taint;
+        self.env_taint = self.env_taint.wrapping_add(1).max(1 << 63);
+        self.sensor.mark(h.pid, taint)?;
+        let place = self.place(0, h.pid);
+        let e = Event {
+            kind: Kind::SecretRead,
+            taint,
+            pid: h.pid,
+            ppid: 0,
+            uid: 0,
+            program: h.program.clone(),
+            dest: None,
+            domain: None,
+            group: 0,
+            place,
+            bytes: 0,
+            file: 0,
+            denied: false,
+            approved: false,
+        };
+        if let Some(change) = self.engine.on_env_held(&e, now(), &names) {
+            self.record(&change.incident, change.alert)?;
+        }
+        Ok(())
     }
 
     /// A file with the name of one that runs code later was opened for writing or put in place.

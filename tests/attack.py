@@ -219,8 +219,8 @@ def spawn(args, **kw):
     return subprocess.Popen(args, start_new_session=True, **kw)
 
 
-def run(body, unit="", exe=sys.executable):
-    env = dict(os.environ, PYTHONHOME=sys.prefix)
+def run(body, unit="", exe=sys.executable, more_env=None):
+    env = dict(os.environ, PYTHONHOME=sys.prefix, **(more_env or {}))
     r = subprocess.run(code(body, unit, exe), start_new_session=True, capture_output=True, text=True, timeout=30, env=env)
     time.sleep(0.2)
     return r

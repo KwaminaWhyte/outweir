@@ -298,3 +298,26 @@ start("learn")
 r = trial()
 check("try: learn mode lets it through, and says so", r.returncode == 0 and "Learn mode blocks nothing" in r.stdout and len(tests()) == 1, r.stdout + r.stderr)
 
+
+# ---------- secrets kept in environment variables, not files ----------
+HELD = "FAKE-ENV-SECRET-VALUE-9b2f"
+start("guard", '[[env]]\nnames = ["OUTWEIR_FAKE_SECRET"]\n')
+# The agent marks the process once it sees the exec, so a short wait lets the mark land before the send.
+nothing_leaves(
+    "env: a program holding a secret env var can't send to a new place",
+    "time.sleep(1.0)\n" + send(BAD),
+    more_env={"OUTWEIR_FAKE_SECRET": HELD},
+)
+held = lambda: [i for i in incidents() if i["severity"] == "critical" and any("OUTWEIR_FAKE_SECRET" in f["keys"] for f in i["files"])]
+check("env: reported, naming the variable and never its value", until(held) and HELD not in json.dumps(incidents()), incidents())
+check("env: the rotation advice names the variable", held() and any("OUTWEIR_FAKE_SECRET" in a for a in held()[0]["advice"]), held())
+arrives("env: a program without the secret may still connect", BAD, send(BAD))
+# A declared holder is the program that is meant to have it, so it isn't marked. Interpreters can't be
+# holders (policy forbids it), so run a copy of the interpreter under a plain name and name that copy.
+HELD_APP = f"{T}/held-app"
+shutil.copy(sys.executable, HELD_APP)
+start("guard", f'[[env]]\nnames = ["OUTWEIR_FAKE_SECRET"]\nholders = ["{HELD_APP}"]\n')
+arrives("env: a declared holder is not marked", BAD, "time.sleep(1.0)\n" + send(BAD), more_env={"OUTWEIR_FAKE_SECRET": HELD}, exe=HELD_APP)
+# Learn mode watches but blocks nothing.
+start("learn", '[[env]]\nnames = ["OUTWEIR_FAKE_SECRET"]\n')
+arrives("env: learn mode blocks nothing", BAD, "time.sleep(1.0)\n" + send(BAD), more_env={"OUTWEIR_FAKE_SECRET": HELD})

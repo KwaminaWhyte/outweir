@@ -196,6 +196,33 @@ SEC("tp_btf/sched_process_exec") int BPF_PROG(on_exec, struct task_struct *task,
     bpf_probe_read_user(p->args, len & (TEXT_LEN - 1), (void *)start);
     bpf_map_update_elem(&PROCS, &pid, p, BPF_ANY);
     forget_mappings(pid);
+    // The agent matches the secret names, so the whole environment goes to it, capped and only when it is watching.
+    struct settings *st = settings();
+    if (st && st->watch_env) {
+        unsigned long es = BPF_CORE_READ(task, mm, env_start), ee = BPF_CORE_READ(task, mm, env_end);
+        __u64 elen = ee > es ? ee - es : 0;
+        if (elen > ENV_LEN)
+            elen = ENV_LEN;
+        if (elen) {
+            // Same trick as the DNS copy: older verifiers follow a range but not `elen != 0`.
+            __u64 last = elen - 1;
+            asm volatile("" : "+r"(last));
+            if (last < ENV_LEN) {
+                struct held_event *h = bpf_ringbuf_reserve(&HELD, sizeof(*h), 0);
+                if (h) {
+                    __builtin_memset(h, 0, sizeof(*h) - ENV_LEN - sizeof(h->tail));
+                    h->tail = 0;
+                    h->pid = pid;
+                    h->len = last + 1;
+                    h->proc = *p;
+                    if (bpf_probe_read_user(h->env, last + 1, (void *)es))
+                        bpf_ringbuf_discard(h, 0);
+                    else
+                        bpf_ringbuf_submit(h, 0);
+                }
+            }
+        }
+    }
     return 0;
 }
 

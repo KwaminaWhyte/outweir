@@ -142,9 +142,14 @@ impl Env {
     fn check(&self) -> Result<()> {
         ensure!(!self.names.is_empty(), "`[[env]]` needs at least one name");
         for n in &self.names {
-            ensure!(!n.is_empty() && n.len() <= ENV_NAME_MAX, "env name `{n}` must be 1 to {ENV_NAME_MAX} characters");
             ensure!(
-                n.bytes().enumerate().all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit())),
+                !n.is_empty() && n.len() <= ENV_NAME_MAX,
+                "env name `{n}` must be 1 to {ENV_NAME_MAX} characters"
+            );
+            ensure!(
+                n.bytes()
+                    .enumerate()
+                    .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit())),
                 "env name `{n}` must look like a shell variable: letters, digits and underscore, not starting with a digit"
             );
         }
@@ -531,14 +536,25 @@ mod tests {
     #[test]
     fn env_secret_names_are_checked() {
         let env = |body: &str| Config::parse(&format!("mode = \"guard\"\n[[env]]\n{body}"));
-        assert_eq!(env("names = [\"DB_PASSWORD\", \"AWS_SECRET_ACCESS_KEY\"]").unwrap().env[0].names.len(), 2);
+        assert_eq!(
+            env("names = [\"DB_PASSWORD\", \"AWS_SECRET_ACCESS_KEY\"]").unwrap().env[0]
+                .names
+                .len(),
+            2
+        );
         assert!(env("names = [\"DB_PASSWORD\"]\nholders = [\"/srv/api/bin/api\"]").is_ok());
         assert!(env("names = []").is_err(), "empty");
         for bad in ["BAD=VALUE", "1LEADS_WITH_DIGIT", "HAS SPACE", "has-dash", ""] {
             assert!(env(&format!("names = [\"{bad}\"]")).is_err(), "{bad}");
         }
-        assert!(env("names = [\"DB_PASSWORD\"]\nholders = [\"relative/path\"]").is_err(), "holder not absolute");
-        assert!(env("names = [\"DB_PASSWORD\"]\nholders = [\"/usr/bin/python3\"]").is_err(), "interpreter holder");
+        assert!(
+            env("names = [\"DB_PASSWORD\"]\nholders = [\"relative/path\"]").is_err(),
+            "holder not absolute"
+        );
+        assert!(
+            env("names = [\"DB_PASSWORD\"]\nholders = [\"/usr/bin/python3\"]").is_err(),
+            "interpreter holder"
+        );
     }
 
     #[test]

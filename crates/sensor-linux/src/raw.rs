@@ -1,7 +1,7 @@
 //! Memory layouts shared with `bpf/defs.h`. Keep the two in step.
 use std::path::Path;
 
-use crate::{DnsPacket, FileChange, How, Upload};
+use crate::{DnsPacket, FileChange, HeldEnv, How, Upload};
 use anyhow::{Context, Result};
 use aya::Pod;
 use outweir_model::{Dest, Event, FileId, Kind, is_interpreter};
@@ -48,6 +48,7 @@ shared!(
     struct RawSettings {
         mode: u32,
         shapes: u32,
+        watch_env: u32,
     }
 );
 shared!(
@@ -92,6 +93,24 @@ shared!(
         args: [u8; 128],
         data: [u8; 1024],
         tail: u32,
+    }
+);
+
+shared!(
+    struct RawHeld {
+        pid: u32,
+        len: u32,
+        exe: [u8; 128],
+        args: [u8; 128],
+        env: [u8; 4096],
+        tail: u32,
+    }
+);
+
+shared!(
+    /// Mirrors `struct taint { __u64 id; }`, so the agent can mark a process.
+    struct RawTaint {
+        id: u64,
     }
 );
 
@@ -189,6 +208,21 @@ impl RawDns {
             tcp: r.tcp != 0,
             server: crate::canonical(r.server),
             data: r.data.get(..r.len as usize)?.to_vec(),
+        })
+    }
+}
+
+impl RawHeld {
+    pub(crate) fn read(bytes: &[u8]) -> Option<HeldEnv> {
+        if bytes.len() < size_of::<Self>() {
+            return None;
+        }
+        // SAFETY: length checked, and every bit pattern is a valid RawHeld.
+        let r = unsafe { std::ptr::read_unaligned(bytes.as_ptr().cast::<Self>()) };
+        Some(HeldEnv {
+            pid: r.pid,
+            program: program(&exe_path(&r.exe, r.pid, b"unknown"), &r.args),
+            env: r.env.get(..r.len as usize)?.to_vec(),
         })
     }
 }
