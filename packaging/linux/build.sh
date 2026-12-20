@@ -21,8 +21,8 @@ else
 fi
 # The time of the last commit and a fixed machine name go into the packages, so building again gives the same files.
 stamp="$(git log -1 --format=%ct 2>/dev/null || echo 0)"
-# Arch gets the agent only: the desktop app needs libraries under other names there.
-[ "$config" = nfpm.yaml ] && kinds="deb rpm archlinux" || kinds="deb rpm"
+# Both the agent and the desktop app ship for Debian, RPM and Arch; the configs name each distro's libraries.
+kinds="deb rpm archlinux"
 for kind in $kinds; do
   docker run --rm --hostname outweir-build -v "$PWD":/src -w /src -e SOURCE_DATE_EPOCH="$stamp" \
     -e ARCH="$(cat target-linux/arch)" -e VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" \

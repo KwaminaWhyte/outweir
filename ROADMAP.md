@@ -68,7 +68,7 @@ A milestone is done when its evidence exists, not on a date. Details are in the 
 
 ## M4 Windows protection
 - [ ] Network and file sensors, installer
-- [x] Linux desktop packages (deb and rpm)
+- [x] Linux desktop packages (deb, rpm and Arch)
 
 ## M5 AI help, package checks and release
 - [x] Package checks: warn about known malicious or vulnerable packages, using [OSV](https://osv.dev)
@@ -99,7 +99,7 @@ Picked from what users of other outbound firewalls and CI egress tools ask for, 
 - [x] A watch can refuse the read itself: with `refuse = true`, only its `readers` can open the file, and anything else is refused and reported (asked for on Reddit; off unless set)
 - [ ] A GitHub Action that runs Outweir on a CI runner in audit or block mode and prints what the job reached (closes T9 for runners you control; needs working Actions minutes to test)
 - [x] Report changes to files that run code later: shell profiles, git hooks, `authorized_keys`, autostart entries, and the settings of editors and coding agents, which this year's npm worms used to stay (`[[autorun]]`; reported, not blocked)
-- [x] Arch Linux package (agent only), and openSUSE Leap in the distro tests. The desktop app isn't packaged for either yet
+- [x] Arch Linux and openSUSE packages for the agent and the desktop app. The desktop app's install is checked on openSUSE Leap (full GUI test) and Arch (`pacman -U`); the rpm depends on sonames so it installs on both Fedora and openSUSE
 - [ ] Check installed system packages on openSUSE (its public list covers Leap only in part, so not yet)
 
 Looked at and left out: rules by country, and port-scan detection. Neither is about data leaving.

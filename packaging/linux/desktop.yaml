@@ -23,5 +23,23 @@ overrides:
     depends: ["libc6 (>= 2.35)", libxkbcommon0, libxkbcommon-x11-0, libxcb1, libwayland-client0, libwayland-egl1, libegl1, fonts-dejavu-core]
     recommends: [outweir, "pkexec | policykit-1", libvulkan1, mesa-vulkan-drivers, openssh-client]
   rpm:
-    depends: ["glibc >= 2.35", libxkbcommon, libxkbcommon-x11, libxcb, libwayland-client, libwayland-egl, libglvnd-egl, dejavu-sans-fonts, dejavu-sans-mono-fonts]
-    recommends: [outweir, polkit, vulkan-loader, mesa-vulkan-drivers, openssh-clients]
+    # Fedora and openSUSE package these libraries under different names but provide the same sonames, so depend
+    # on the sonames. (64bit) is right for every architecture the app is built for.
+    depends:
+      - "glibc >= 2.35"
+      - "libxkbcommon.so.0()(64bit)"
+      - "libxkbcommon-x11.so.0()(64bit)"
+      - "libxcb.so.1()(64bit)"
+      - "libwayland-client.so.0()(64bit)"
+      - "libwayland-egl.so.1()(64bit)"
+    # EGL, Vulkan and the DejaVu fonts are loaded at runtime and named differently per distro, so recommend each
+    # spelling rather than hard-depend; a missing recommend doesn't block the install a missing dependency would.
+    recommends: [outweir, polkit, vulkan-loader, mesa-vulkan-drivers, openssh-clients, libglvnd-egl, libglvnd, dejavu-sans-fonts, dejavu-sans-mono-fonts, dejavu-fonts]
+  # Arch ships libxkbcommon-x11 inside libxkbcommon, and the wayland client and EGL libraries inside wayland
+  # and libglvnd, so it needs fewer named packages.
+  archlinux:
+    depends: ["glibc>=2.35", libxkbcommon, libxcb, wayland, libglvnd, ttf-dejavu]
+    recommends: [outweir, polkit, vulkan-icd-loader, openssh]
+# nfpm needs a packager for Arch, and the desktop app has no upgrade state to migrate, so no scripts.
+archlinux:
+  packager: Outweir contributors <noreply@github.com>

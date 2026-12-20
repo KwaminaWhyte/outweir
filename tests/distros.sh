@@ -25,10 +25,8 @@ for distro in ${*:-ubuntu-24.04 fedora debian-13 almalinux-9 opensuse-leap}; do
       { ! command -v apt-get >/dev/null || sh /opt/outweir/tests/containers.sh; } &&
       { ! command -v apt-get >/dev/null || sh /opt/outweir/tests/agent.sh; } &&
       { [ "$ID" != ubuntu ] || sh /opt/outweir/tests/kubernetes.sh; } &&
-      # The app needs glibc 2.35, which RHEL 9 and its rebuilds lack.
-      # Nor is it packaged for openSUSE or Arch yet.
-      if command -v zypper >/dev/null || command -v pacman >/dev/null; then echo "desktop test skipped"
-      elif [ "$(getconf GNU_LIBC_VERSION | tr -dc 0-9)" -ge 235 ]; then sh /opt/outweir/tests/desktop.sh; else echo "desktop test skipped"; fi' >"$log.results" 2>&1 || failed="$failed $distro"
+      # The app needs glibc 2.35, which RHEL 9 and its rebuilds lack. It is packaged for Debian, RPM and Arch.
+      if [ "$(getconf GNU_LIBC_VERSION | tr -dc 0-9)" -ge 235 ]; then sh /opt/outweir/tests/desktop.sh; else echo "desktop test skipped (needs glibc 2.35)"; fi' >"$log.results" 2>&1 || failed="$failed $distro"
     grep -v "^PASS" "$log.results"
   else
     echo "the VM did not start, see $log"

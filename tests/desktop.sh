@@ -7,6 +7,17 @@ cd "$(dirname "$0")/.."
 if command -v apt-get >/dev/null; then
   apt-get update -qq
   apt-get install -y -qq ./dist/*.deb ./dist/desktop/*.deb xvfb openbox xdotool imagemagick dbus desktop-file-utils mesa-vulkan-drivers python3-dbus python3-gi >/dev/null 2>&1
+elif command -v zypper >/dev/null; then
+  # openSUSE names the EGL, Vulkan and Python packages differently, and ships Python bindings against the
+  # exact interpreter version, so ask for them by the version in use.
+  py=python$(python3 -c 'import sys;print(f"{sys.version_info.major}{sys.version_info.minor}")')
+  zypper -n --no-gpg-checks install -y ./dist/*.rpm ./dist/desktop/*.rpm xorg-x11-server-Xvfb openbox xdotool ImageMagick \
+    dbus-1-daemon desktop-file-utils polkit pkexec openssh-clients libglvnd libvulkan1 libvulkan_lvp dejavu-fonts \
+    "$py-dbus-python" "$py-gobject" >/dev/null 2>&1
+elif command -v pacman >/dev/null; then
+  pacman -Sy --noconfirm --needed xorg-server-xvfb openbox xdotool imagemagick dbus desktop-file-utils polkit \
+    libglvnd vulkan-swrast ttf-dejavu openssh python-dbus python-gobject >/dev/null 2>&1
+  pacman -U --noconfirm ./dist/*.pkg.tar.zst ./dist/desktop/*.pkg.tar.zst >/dev/null 2>&1
 else
   dnf install -y -q --nogpgcheck ./dist/*.rpm ./dist/desktop/*.rpm xorg-x11-server-Xvfb openbox xdotool ImageMagick dbus-daemon \
     desktop-file-utils mesa-vulkan-drivers python3-dbus python3-gobject >/dev/null 2>&1
