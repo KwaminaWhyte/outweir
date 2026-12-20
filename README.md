@@ -23,6 +23,7 @@ Open source, written in Rust, with eBPF hooks in the kernel. No account, no clou
 - **Says what to do next.** Each incident names the program, the package it came from (npm, Python, Ruby, Rust), where it tried to send, and which keys to replace. Never the values.
 - **Watches the files thieves look for, from the first start:** SSH keys, AWS, kube and gcloud credentials, and the logins of npm, GitHub CLI, git, Docker, PyPI and Cargo. Add your own, or plant decoys.
 - **Reports code planted to run later.** A write to a shell profile, a git hook, `authorized_keys`, or the settings of an editor or coding agent raises a warning that names the program. This is how this year's npm worms stayed on machines after the package was removed.
+- **Watches secrets in environment variables, not only files.** The usual case in containers and CI, where there is no `.env` to watch. Name the variables (`DB_PASSWORD`, `AWS_SECRET_ACCESS_KEY`); a program holding one is controlled like a secret reader, and stealing one from another process through `/proc/<pid>/environ` is caught. Names only, never values.
 - **Can refuse the read itself.** Where one known tool owns a secret, add `refuse = true` to its watch: only the listed readers can open the file, and anything else is refused and reported.
 - **Outbound rules per program, service, container or pod.** By address, by name or for a whole domain (`*.example.com`), for Docker, Podman and Kubernetes. There is an [example for a coding agent in a container](docs/examples/coding-agent.toml): its model provider and the package registries, and nothing else.
 - **Safe to try.** It starts in Learn mode, which blocks nothing, and suggests rules from what it saw. Every change undoes itself after 5 minutes unless you confirm it.
@@ -49,7 +50,7 @@ sudo outweir try                        # reads a made-up secret, then tries to 
 
 It is an early alpha. The Linux agent and the desktop app pass their tests, which run real theft attempts against real kernels, but there has been no outside security review. It runs as root with kernel hooks, so be sceptical: don't put it on a production server yet. macOS and Windows protection are planned, not built.
 
-What it can't do is written down too: the [threat model](docs/threat-model.html) lists the known gaps. Two to know first: a program you allow to reach GitHub or S3 can still upload there, and a secret typed into a terminal or held in an environment variable is not a file Outweir watches.
+What it can't do is written down too: the [threat model](docs/threat-model.html) lists the known gaps. Two to know first: a program you allow to reach GitHub or S3 can still upload there, and a secret typed into a terminal is seen only if it is then written to a watched file.
 
 If you get a secret past it, that is the most useful thing you can tell us. [SECURITY.md](SECURITY.md) says how to report it privately.
 

@@ -143,7 +143,8 @@ action = "allow"</code></pre>
 <h3>2. Sensitive data watch</h3>
 <p>Default paths: SSH keys, cloud and Kubernetes credentials, <code>.env</code> files, package registry tokens, browser cookie and password stores, crypto wallets, database files and dumps. Users can add folders.</p>
 <ul><li>Outweir stores the path, size, key <i>names</i> and a keyed fingerprint. It never stores secret values.</li>
-<li>Optional decoy credential files: nothing legitimate should read them, so any read raises an alert.</li></ul>
+<li>Optional decoy credential files: nothing legitimate should read them, so any read raises an alert.</li>
+<li><b>Secrets in environment variables.</b> Common in containers and CI, where there is no file to watch. Users list the variable <i>names</i>; a process holding one is treated like a program that read the matching secret file, and taking it from another process through <code>/proc/&lt;pid&gt;/environ</code> is an incident. Matched by name only: values are never read out. Programs named as holders are left alone.</li></ul>
 
 <h3>3. Incident detection</h3>
 <p>v1 uses explainable rules, not machine learning. Each incident states why it fired.</p>
