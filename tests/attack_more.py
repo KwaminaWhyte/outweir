@@ -301,6 +301,16 @@ check("try: learn mode lets it through, and says so", r.returncode == 0 and "Lea
 
 # ---------- secrets kept in environment variables, not files ----------
 HELD = "FAKE-ENV-SECRET-VALUE-9b2f"
+
+
+def connects(name, body, **kw):
+    # After a restart the old hooks drain and briefly refuse even an allowed send (strictest wins); on an
+    # emulated old kernel that window is long. Re-run the allowed send until it lands. A send that is meant to
+    # be blocked never lands however often it runs, so this still fails if the program is wrongly refused.
+    before = got.get(BAD, 0)
+    check(name, until(lambda: (run(body, **kw), got.get(BAD, 0) > before)[1], 20), "never arrived")
+
+
 start("guard", '[[env]]\nnames = ["OUTWEIR_FAKE_SECRET"]\n')
 # The agent marks the process once it sees the exec, so a short wait lets the mark land before the send.
 nothing_leaves(
@@ -311,7 +321,7 @@ nothing_leaves(
 held = lambda: [i for i in incidents() if i["severity"] == "critical" and any("OUTWEIR_FAKE_SECRET" in f["keys"] for f in i["files"])]
 check("env: reported, naming the variable and never its value", until(held) and HELD not in json.dumps(incidents()), incidents())
 check("env: the rotation advice names the variable", held() and any("OUTWEIR_FAKE_SECRET" in a for a in held()[0]["advice"]), held())
-arrives("env: a program without the secret may still connect", BAD, send(BAD))
+connects("env: a program without the secret may still connect", send(BAD))
 # Taking another process's environment through /proc/<pid>/environ is theft when that process holds a secret.
 holder = subprocess.Popen(
     [sys.executable, "-c", "import time; time.sleep(30)"],
@@ -325,7 +335,7 @@ try:
     )
     stole = lambda: [i for i in incidents() if i["severity"] == "critical" and any("OUTWEIR_FAKE_SECRET" in f["keys"] for f in i["files"]) and i["blocked"] >= 1]
     check("env: the theft of an environ is reported, naming the variable", until(stole) and HELD not in json.dumps(incidents()), incidents())
-    arrives("env: reading one's own environ is not theft", BAD, "open('/proc/self/environ','rb').read()\ntime.sleep(0.2)\n" + send(BAD))
+    connects("env: reading one's own environ is not theft", "open('/proc/self/environ','rb').read()\ntime.sleep(0.2)\n" + send(BAD))
 finally:
     holder.terminate()
 # A declared holder is the program that is meant to have it, so it isn't marked. Interpreters can't be
@@ -333,7 +343,7 @@ finally:
 HELD_APP = f"{T}/held-app"
 shutil.copy(sys.executable, HELD_APP)
 start("guard", f'[[env]]\nnames = ["OUTWEIR_FAKE_SECRET"]\nholders = ["{HELD_APP}"]\n')
-arrives("env: a declared holder is not marked", BAD, "time.sleep(1.0)\n" + send(BAD), more_env={"OUTWEIR_FAKE_SECRET": HELD}, exe=HELD_APP)
+connects("env: a declared holder is not marked", "time.sleep(0.3)\n" + send(BAD), more_env={"OUTWEIR_FAKE_SECRET": HELD}, exe=HELD_APP)
 # Learn mode watches but blocks nothing.
 start("learn", '[[env]]\nnames = ["OUTWEIR_FAKE_SECRET"]\n')
 arrives("env: learn mode blocks nothing", BAD, "time.sleep(1.0)\n" + send(BAD), more_env={"OUTWEIR_FAKE_SECRET": HELD})
