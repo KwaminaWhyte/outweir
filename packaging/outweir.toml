@@ -287,3 +287,21 @@ writers = ["/usr/bin/crontab"]
 [[autorun]]
 path = "/var/spool/cron/crontabs/*"
 writers = ["/usr/bin/crontab"]
+
+# Secrets that live in environment variables, not files (common in containers and CI).
+# Matched by name only, never by value. A process that holds one is watched like a program
+# that read a secret file; another process reading its /proc/<pid>/environ to take one is an
+# incident. Add `holders = ["/srv/api/bin/api"]` for a program that is meant to hold them.
+[[env]]
+names = [
+  "DB_PASSWORD", "DATABASE_PASSWORD", "DATABASE_URL", "POSTGRES_PASSWORD", "PGPASSWORD",
+  "MYSQL_PWD", "MYSQL_PASSWORD", "MYSQL_ROOT_PASSWORD", "REDIS_PASSWORD",
+  "RABBITMQ_PASSWORD", "MONGO_PASSWORD", "MONGODB_PASSWORD",
+  "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+  "SECRET_KEY", "SECRET_KEY_BASE", "APP_KEY", "DJANGO_SECRET_KEY",
+  "JWT_SECRET", "SESSION_SECRET", "ENCRYPTION_KEY",
+  "GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "NPM_TOKEN",
+  "PYPI_TOKEN", "CARGO_REGISTRY_TOKEN", "DOCKER_PASSWORD", "REGISTRY_PASSWORD",
+  "STRIPE_SECRET_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY",
+  "TWILIO_AUTH_TOKEN", "SENDGRID_API_KEY", "VAULT_TOKEN", "SLACK_TOKEN",
+]

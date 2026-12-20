@@ -37,6 +37,9 @@ pub struct Config {
     /// Files that run code later. A change by anything but their `writers` is reported.
     #[serde(default)]
     pub autorun: Vec<Autorun>,
+    /// Secret environment-variable names. A process holding one is watched like a secret reader.
+    #[serde(default)]
+    pub env: Vec<Env>,
     /// Least sent to one place in an hour that can count as unusual, in MB. Zero turns this off.
     #[serde(default = "upload_alert_mb")]
     pub upload_alert_mb: u64,
@@ -117,6 +120,44 @@ pub struct Watch {
     /// Only `readers` may open the file for reading. Everything else is refused, and reported.
     #[serde(default)]
     pub refuse: bool,
+}
+
+/// The longest environment-variable name the kernel matches.
+pub const ENV_NAME_MAX: usize = 64;
+
+/// Secret environment-variable names, never values. A process that holds one is watched like a
+/// program that read a secret file, and reading another process's `/proc/<pid>/environ` to take
+/// one is an incident.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Env {
+    /// The variable names, such as `DB_PASSWORD`. Matched by name only.
+    pub names: Vec<String>,
+    /// Programs expected to hold these, which therefore aren't marked.
+    #[serde(default)]
+    pub holders: Vec<PathBuf>,
+}
+
+impl Env {
+    fn check(&self) -> Result<()> {
+        ensure!(!self.names.is_empty(), "`[[env]]` needs at least one name");
+        for n in &self.names {
+            ensure!(!n.is_empty() && n.len() <= ENV_NAME_MAX, "env name `{n}` must be 1 to {ENV_NAME_MAX} characters");
+            ensure!(
+                n.bytes().enumerate().all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit())),
+                "env name `{n}` must look like a shell variable: letters, digits and underscore, not starting with a digit"
+            );
+        }
+        for h in &self.holders {
+            ensure!(h.is_absolute(), "holder `{}` must be an absolute path", h.display());
+            ensure!(
+                !is_interpreter(&h.to_string_lossy()),
+                "`{}` runs other people's code, so it can't be a trusted holder",
+                h.display()
+            );
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -328,6 +369,9 @@ impl Config {
         for a in &self.autorun {
             a.check()?;
         }
+        for e in &self.env {
+            e.check()?;
+        }
         if let Some(w) = &self.alerts.webhook {
             ensure!(private(&w.url), "the webhook must use https");
         }
@@ -458,6 +502,7 @@ mod tests {
         assert!(agent.rule.len() >= 5 && agent.rule.iter().all(|r| r.who.container.is_some()));
         let packaged = Config::parse(include_str!("../../../packaging/outweir.toml")).unwrap();
         assert!(packaged.watch.len() >= 20 && packaged.autorun.len() >= 30 && packaged.update.is_none());
+        assert!(packaged.env.iter().map(|e| e.names.len()).sum::<usize>() >= 20);
         let hooks = packaged
             .autorun
             .iter()
@@ -481,6 +526,19 @@ mod tests {
         assert!(!host_covers("*.github.com", "github.com") && !host_covers("*.github.com", "evilgithub.com"));
         assert!(!host_covers("*.github.com", "github.com.evil.example") && !host_covers("api.github.com", "x.api.github.com"));
         assert!(host_covers("api.github.com", "API.github.com"));
+    }
+
+    #[test]
+    fn env_secret_names_are_checked() {
+        let env = |body: &str| Config::parse(&format!("mode = \"guard\"\n[[env]]\n{body}"));
+        assert_eq!(env("names = [\"DB_PASSWORD\", \"AWS_SECRET_ACCESS_KEY\"]").unwrap().env[0].names.len(), 2);
+        assert!(env("names = [\"DB_PASSWORD\"]\nholders = [\"/srv/api/bin/api\"]").is_ok());
+        assert!(env("names = []").is_err(), "empty");
+        for bad in ["BAD=VALUE", "1LEADS_WITH_DIGIT", "HAS SPACE", "has-dash", ""] {
+            assert!(env(&format!("names = [\"{bad}\"]")).is_err(), "{bad}");
+        }
+        assert!(env("names = [\"DB_PASSWORD\"]\nholders = [\"relative/path\"]").is_err(), "holder not absolute");
+        assert!(env("names = [\"DB_PASSWORD\"]\nholders = [\"/usr/bin/python3\"]").is_err(), "interpreter holder");
     }
 
     #[test]
