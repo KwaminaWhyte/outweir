@@ -95,7 +95,7 @@ Picked from what users of other outbound firewalls and CI egress tools ask for, 
 
 - [x] Rules for a whole domain, such as `host = "*.github.com"`, kept up to date from the name lookups the agent sees
 - [x] A program that connects the instant a name is answered is no longer refused under a rule by name: the kernel holds the refusal for up to 20 ms while the agent adds the address (kernels from 5.17; older ones say so in `outweir status`)
-- [x] An example config for a coding agent in a container: its model provider and package registries, and nothing else (`docs/examples/coding-agent.toml`; the config is checked, but not yet run against a real agent)
+- [x] An example config for a coding agent in a container: its model provider and package registries, and nothing else (`docs/examples/coding-agent.toml`), run against real Docker in `tests/agent.sh`: a container named like the agent reaches the real hosts the example allows and nothing else, and a container that isn't the agent can't use its rules
 - [x] A watch can refuse the read itself: with `refuse = true`, only its `readers` can open the file, and anything else is refused and reported (asked for on Reddit; off unless set)
 - [ ] A GitHub Action that runs Outweir on a CI runner in audit or block mode and prints what the job reached (closes T9 for runners you control; needs working Actions minutes to test)
 - [x] Report changes to files that run code later: shell profiles, git hooks, `authorized_keys`, autostart entries, and the settings of editors and coding agents, which this year's npm worms used to stay (`[[autorun]]`; reported, not blocked)
