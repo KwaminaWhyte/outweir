@@ -704,7 +704,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "outweir-agent"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "glob",
@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-ai"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "outweir-model",
@@ -735,7 +735,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-alert"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64",
@@ -751,7 +751,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "outweir-ai",
@@ -769,7 +769,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-client"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "outweir-protocol",
@@ -778,28 +778,28 @@ dependencies = [
 
 [[package]]
 name = "outweir-correlate"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "outweir-model",
 ]
 
 [[package]]
 name = "outweir-dns"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "outweir-testkit",
 ]
 
 [[package]]
 name = "outweir-model"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "outweir-packages"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "outweir-testkit",
@@ -817,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-policy"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "glob",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-protocol"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "outweir-model",
  "serde",
@@ -837,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-sensor-linux"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "aya",
@@ -848,7 +848,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-sim"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "outweir-model",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "outweir-store"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "outweir-correlate",
@@ -870,11 +870,11 @@ dependencies = [
 
 [[package]]
 name = "outweir-testkit"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "outweir-update"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "outweir-testkit",
