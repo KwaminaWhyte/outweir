@@ -33,6 +33,7 @@
 #define DNS_LEN 1024
 // The most environment bytes copied to the agent at exec, when any secret env name is watched.
 #define ENV_LEN 4096
+#define PROC_SUPER_MAGIC 0x9fa0
 #define DNS_BURST 2000
 #define DNS_WINDOW (SECOND / 10)
 // A program may connect within microseconds of a name's answer, before the agent has added the address to the rules

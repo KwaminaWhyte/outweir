@@ -15,6 +15,28 @@
 #include "dns.h"
 #include "net.h"
 
+// Reading another process's /proc/<pid>/environ takes the secrets in its environment. The file is named
+// "environ" under a numeric directory on a proc filesystem.
+static __always_inline int is_environ(const char *n)
+{
+    return n[0] == 'e' && n[1] == 'n' && n[2] == 'v' && n[3] == 'i' && n[4] == 'r' && n[5] == 'o' && n[6] == 'n' && n[7] == 0;
+}
+
+// The owning PID from the "/proc/<pid>/" directory this file sits in. Zero for "self", "task" and the like.
+static __always_inline __u32 dir_pid(struct dentry *parent)
+{
+    char d[11] = {};
+    bpf_probe_read_kernel_str(d, sizeof(d), BPF_CORE_READ(parent, d_name.name));
+    __u32 v = 0;
+    UNROLLED
+    for (int i = 0; i < 10; i++) {
+        if (d[i] < '0' || d[i] > '9')
+            break;
+        v = v * 10 + (__u32)(d[i] - '0');
+    }
+    return v;
+}
+
 SEC("fentry/security_file_open") int BPF_PROG(on_file_open, struct file *file)
 {
     __u32 zero = 0, one = 1, pid = tgid();
@@ -25,6 +47,20 @@ SEC("fentry/security_file_open") int BPF_PROG(on_file_open, struct file *file)
         __u32 tid = (__u32)bpf_get_current_pid_tgid();
         bpf_map_update_elem(&PROBE, &tid, &id, BPF_NOEXIST);
         return 0;
+    }
+    // Taking another process's environment counts as reading its secret, but only when it holds a watched one,
+    // so the many ordinary readers of /proc/<pid>/environ are left alone.
+    struct settings *es = settings();
+    if (es && es->watch_env && (file->f_mode & FMODE_READ)
+        && BPF_CORE_READ(file, f_inode, i_sb, s_magic) == PROC_SUPER_MAGIC) {
+        char nm[9] = {};
+        bpf_probe_read_kernel_str(nm, sizeof(nm), BPF_CORE_READ(file, f_path.dentry, d_name.name));
+        __u32 target = is_environ(nm) ? dir_pid(BPF_CORE_READ(file, f_path.dentry, d_parent)) : 0;
+        if (target && target != pid) {
+            struct taint *tt = bpf_map_lookup_elem(&TAINTED, &target);
+            if (tt)
+                mark(pid, tt->id);
+        }
     }
     if (file->f_mode & FMODE_WRITE)
         changed((__u64)BPF_CORE_READ(file, f_path.dentry), id.ino, OPENED, bpf_map_lookup_elem(&AUTORUN_FILE, &id) != 0);

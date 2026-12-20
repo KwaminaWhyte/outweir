@@ -312,6 +312,22 @@ held = lambda: [i for i in incidents() if i["severity"] == "critical" and any("O
 check("env: reported, naming the variable and never its value", until(held) and HELD not in json.dumps(incidents()), incidents())
 check("env: the rotation advice names the variable", held() and any("OUTWEIR_FAKE_SECRET" in a for a in held()[0]["advice"]), held())
 arrives("env: a program without the secret may still connect", BAD, send(BAD))
+# Taking another process's environment through /proc/<pid>/environ is theft when that process holds a secret.
+holder = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(30)"],
+    env=dict(os.environ, PYTHONHOME=sys.prefix, OUTWEIR_FAKE_SECRET=HELD),
+)
+try:
+    time.sleep(1.0)  # let the agent mark the holder before its environ is read
+    nothing_leaves(
+        "env: stealing another process's environ, then sending, is blocked",
+        f"open('/proc/{holder.pid}/environ','rb').read()\ntime.sleep(0.3)\n" + send(BAD),
+    )
+    stole = lambda: [i for i in incidents() if i["severity"] == "critical" and any("OUTWEIR_FAKE_SECRET" in f["keys"] for f in i["files"]) and i["blocked"] >= 1]
+    check("env: the theft of an environ is reported, naming the variable", until(stole) and HELD not in json.dumps(incidents()), incidents())
+    arrives("env: reading one's own environ is not theft", BAD, "open('/proc/self/environ','rb').read()\ntime.sleep(0.2)\n" + send(BAD))
+finally:
+    holder.terminate()
 # A declared holder is the program that is meant to have it, so it isn't marked. Interpreters can't be
 # holders (policy forbids it), so run a copy of the interpreter under a plain name and name that copy.
 HELD_APP = f"{T}/held-app"
