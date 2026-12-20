@@ -38,3 +38,4 @@ Read `docs/spec-v1.html` and `docs/threat-model.html` before changing scope, sen
 - Kernels before 6.2 refuse a loop unless the compiler happens to end it in a jump back. Unroll loops in the kernel program (`UNROLLED` in `bpf/memory.h`) and put them in functions that aren't `static` and return a number, so the verifier checks each once. As `static` ones, the agent took three times as long to start on 5.15.
 - OSV's per-release files (`Debian:13/all.zip`, `Ubuntu:24.04:LTS/all.zip`) look right but stopped updating in October 2024. Use the whole-distro ones.
 - Old hooks stay attached while a new agent starts, so state both must agree on belongs in a pinned (`KEPT`) map.
+- During that restart overlap the old and new agent can hold different modes, and strictest wins: relaxing (e.g. guard to learn) still refuses/kills until the old hooks drain. Tests that assert a looser mode took effect must poll (`until`), never open once right after `start`.

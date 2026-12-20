@@ -215,8 +215,16 @@ open(f"{T}/new-token", "w").write("token = LOCKED-FAKE-VALUE-2\n")
 os.replace(f"{T}/new-token", LOCKED)
 kept("refuse: nor just after the file was replaced", f"print(open('{LOCKED}').read())")
 start("learn", REFUSE)
-r = run(f"print(open('{LOCKED}').read())")
-check("refuse: learn mode refuses nothing", "LOCKED-FAKE" in r.stdout, f"exit {r.returncode} {r.stderr[-200:]}")
+# Relaxing from guard to learn: the old guard-mode hooks stay attached until they drain,
+# and strictest-wins during the handoff, so the first opens may still be refused. Learn must
+# allow it once the old hooks are gone; if it never does, until() times out and this fails.
+last = {}
+def opened():
+    last["r"] = run(f"print(open('{LOCKED}').read())")
+    return "LOCKED-FAKE" in last["r"].stdout
+ok = until(opened)
+r = last["r"]
+check("refuse: learn mode refuses nothing", ok, f"exit {r.returncode} {r.stderr[-200:]}")
 
 # ---------- files that run code later ----------
 AMA = f"{T}/home/ama"
