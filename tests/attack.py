@@ -245,7 +245,13 @@ def nothing_leaves(name, body, **kw):
 def arrives(name, port, body, **kw):
     before = got.get(port, 0)
     r = run(body, **kw)
-    check(name, until(lambda: got.get(port, 0) > before, 2), r.stderr.strip()[-200:])
+    ok = until(lambda: got.get(port, 0) > before, 2)
+    # Right after a restart the old hooks drain and briefly refuse even an allowed send (strictest wins),
+    # which is slow on an emulated kernel with BPF LSM. Re-run until it lands; a send meant to be blocked
+    # never lands however often it runs, so a real refusal still fails here.
+    if not ok:
+        ok = until(lambda: (run(body, **kw), got.get(port, 0) > before)[1], 15)
+    check(name, ok, r.stderr.strip()[-200:])
 
 
 lsm = open("/sys/kernel/security/lsm").read().strip() if os.path.exists("/sys/kernel/security/lsm") else "unknown"
